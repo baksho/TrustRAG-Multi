@@ -3,8 +3,7 @@
 **Evidence-aware multimodal retrieval-augmented generation with calibrated confidence.**
 
 > 🚧 **Work in progress.** This repository is under active development and is pushed to incrementally. Phase 1
-> (multimodal evidence retrieval) is implemented and tested offline; it has **not yet been run on the real dataset**, so
-> there are no results yet. Phases 2 and 3 are planned. See the [checklist](#progress-checklist).
+> (multimodal evidence retrieval) is implemented and tested offline; now it is to be run on the real dataset. Phases 2 and 3 are planned. See the [checklist](#progress-checklist).
 
 ## 1. Introduction in simple terms
 
