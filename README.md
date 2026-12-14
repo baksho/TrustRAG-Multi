@@ -54,7 +54,7 @@ With several annotators per question, each metric is computed per annotator and 
 
 **Evidence coverage** *(planned)*: the share of an answer's atomic claims supported by their cited evidence,
 
-$\text{Coverage}=\frac{\text{\# supported claims}}{\text{\# claims}}$.
+$`\text{Coverage} = \frac{\text{\# supported claims}}{\text{\# claims}}`$
 
 **Confidence, calibration and abstention** *(planned)*:
 
