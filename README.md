@@ -242,7 +242,7 @@ is kept for Phase 3 calibration. Seed: 13.
 **Local setup and tests**
 
 ```bash
-git clone <this-repository-url>
+git clone https://github.com/baksho/TrustRAG-Multi
 cd TrustRAG-Multi
 pip install -r requirements.txt
 pytest -q          # offline, no downloads; 23 tests
