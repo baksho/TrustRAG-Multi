@@ -53,7 +53,8 @@ $$\text{Citation Recall}=\frac{|\text{Retrieved}\cap\text{Gold}_{\text{needed}}|
 With several annotators per question, each metric is computed per annotator and the maximum is taken (QASPER convention).
 
 **Evidence coverage** *(planned)*: the share of an answer's atomic claims supported by their cited evidence,
-$\text{Coverage}=\frac{\#\text{supported claims}}{\#\text{claims}}$.
+
+$\text{Coverage}=\frac{\text{\# supported claims}}{\text{\# claims}}$.
 
 **Confidence, calibration and abstention** *(planned)*:
 
