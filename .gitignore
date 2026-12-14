@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Data and run outputs (large / regenerated)
+data/raw/*
+data/processed/*
+data/benchmark/*
+!data/**/.gitkeep
+runs/
+*.npy
+*.npz
+*.pkl
+
+.DS_Store
+.env
