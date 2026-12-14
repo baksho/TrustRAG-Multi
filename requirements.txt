@@ -1,0 +1,17 @@
+# Core
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+pyyaml>=6.0
+tqdm>=4.65
+matplotlib>=3.7
+
+# Models and data (Phase 1)
+sentence-transformers>=3.0
+datasets>=2.18
+
+# Document parsing
+pymupdf>=1.24
+
+# Tests
+pytest>=7
