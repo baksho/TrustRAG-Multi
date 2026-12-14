@@ -54,7 +54,7 @@ With several annotators per question, each metric is computed per annotator and 
 
 **Evidence coverage** *(planned)*: the share of an answer's atomic claims supported by their cited evidence,
 
-$`\text{Coverage} = \frac{\text{\# supported claims}}{\text{\# claims}}`$
+$$`\text{Coverage} = \frac{\text{\# supported claims}}{\text{\# claims}}`$$
 
 **Confidence, calibration and abstention** *(planned)*:
 
@@ -66,7 +66,7 @@ $$\mathrm{Coverage}(\tau)=P(\hat c\ge\tau),\qquad\mathrm{Risk}(\tau)=P(\text{wro
 The abstention threshold is chosen by conformal risk control (Angelopoulos et al., 2022) with loss
 $L_i(\tau)=\mathbb 1[\hat c_i\ge\tau\wedge y_i=0]$:
 
-$$\hat\tau=\inf\Big\{\tau:\ \tfrac{n}{n+1}\hat R_n(\tau)+\tfrac1{n+1}\le\alpha\Big\},\qquad\hat R_n(\tau)=\tfrac1n\sum_i L_i(\tau)$$
+$$\hat\tau=\inf\left\{\tau:\ \tfrac{n}{n+1}\hat R_n(\tau)+\tfrac1{n+1}\le\alpha\right\},\qquad\hat R_n(\tau)=\tfrac1n\sum_i L_i(\tau)$$
 
 This controls the joint rate $P(\text{answered}\wedge\text{wrong})$ under exchangeability. Under domain shift the guarantee
 need not hold, which is what RQ6 measures (see DESIGN.md, Section 5.13).
