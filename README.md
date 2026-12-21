@@ -2,8 +2,7 @@
 
 **Evidence-aware multimodal retrieval-augmented generation with calibrated confidence.**
 
-> 🚧 **Work in progress.** This repository is under active development and is pushed to incrementally. Phase 1
-> (multimodal evidence retrieval) is implemented and tested offline; now it is to be run on the real dataset. Phases 2 and 3 are planned. See the [checklist](#progress-checklist).
+> 🚧 **Work in progress.** This repository is under active development and is pushed to incrementally. Phase 1 (multimodal evidence retrieval) is implemented and has been run on the QASPER test split with real models (results below), and a PDF demo path exists. Phases 2 (grounded generation) and 3 (trust layer) are planned. See the [checklist](#progress-checklist).
 
 ## 1. Introduction in simple terms
 
