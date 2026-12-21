@@ -167,8 +167,7 @@ the error bars in the figures). Tables and figures: [`results/phase1/`](results/
 | Hybrid (convex) | 0.261 | 0.610 | 0.769 | 0.700 | 0.496 | 0.527 |
 | Hybrid (convex) + rerank | 0.282 | 0.637 | 0.781 | 0.708 | 0.517 | 0.545 |
 
-R = citation recall, MRR/nDCG as defined in [`DESIGN.md`](DESIGN.md). Hybrid (convex) is the configuration used as
-"TrustRAG retrieval" in later phases (α = 0.9, so it is 90% dense score).
+R = citation recall, MRR/nDCG as defined in [`DESIGN.md`](DESIGN.md). "TrustRAG retrieval" is the retrieval stage used in later phases: Hybrid (convex) + cross-encoder reranker over the multimodal index. Hybrid (RRF) is an ablation (a comparison variant) of the fusion step. α = 0.9 means the fused score is 90% dense score and 10% BM25 score.
 
 ![RQ2: retrieval methods](results/phase1/figures/rq2_retrieval.png)
 
@@ -187,7 +186,7 @@ R = citation recall, MRR/nDCG as defined in [`DESIGN.md`](DESIGN.md). Hybrid (co
 | Hybrid (convex) + rerank vs Dense | +0.034 | [+0.013, +0.054] | 0.001 |
 | Hybrid (convex) + rerank vs Hybrid (convex) | +0.027 | [+0.007, +0.046] | 0.006 |
 
-*Not in this run.* With the encoder used, hybrid fusion does not improve on dense retrieval: the convex combination is
+*Answer for this run: No.* With the *e5-small-v2* encoder used, hybrid fusion does not improve on dense retrieval alone: the convex combination is
 indistinguishable from dense (+0.007, interval contains 0), RRF is somewhat worse (−0.020, interval just touches 0), and once a cross-encoder reranker is
 applied all fusion variants land at recall@5 ≈ 0.637, the same as dense + rerank. The tuning split already pointed this
 way: the best α was 0.9 and α = 1.0 (pure dense) was only about 0.011 lower (recall@5 0.482 vs 0.471; no interval was
