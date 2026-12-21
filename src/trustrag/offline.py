@@ -178,3 +178,107 @@ def synthetic_pdf(path) -> None:
     flow(_SAMPLE_RIGHT_BOTTOM, right, cap_y + 16)
     doc.save(path)
     doc.close()
+
+
+# --------------------------------------------------------------------------- #
+# Synthetic TopoGraphRAG-Bench (same file layout as the real download)
+# --------------------------------------------------------------------------- #
+def synthetic_topographrag(root, n_docs: int = 12, seed: int = 0, edge_cases: bool = True) -> dict:
+    """Write ``annotations/benchmark.json`` and ``loaded_info.json`` under ``root``.
+
+    The layout mirrors the real release (checked against the real files), so
+    the loader and the whole pipeline can be tested without a download. Each
+    question's text contains the tokens of its gold units, so retrieval is
+    solvable. With ``edge_cases`` the data also contains: one gold unit with no
+    text (its question must be excluded), one figure whose VLM text is empty
+    but whose OCR text is not (fallback), a repeated evidence reference, a
+    ``cross_modal`` flag that disagrees with the gold units, and one extra
+    document without questions. Returns the facts a test can assert on.
+    """
+    import json
+    from pathlib import Path
+
+    rng = random.Random(seed)
+    root = Path(root)
+    (root / "annotations").mkdir(parents=True, exist_ok=True)
+    domains = ["Laws", "Academic paper", "Brochure"]
+    infos, bench = [], []
+    facts = {"n_docs": n_docs, "excluded_qids": [], "flag_disagreements": 0, "ocr_fallback_unit": None}
+
+    def words(k):
+        return " ".join(rng.choices(_WORDS, k=k))
+
+    for d in range(n_docs):
+        doc_id = 100 + d
+        layouts, lid = [], 0
+        by_mod = {"text": [], "figure": [], "table": []}
+        for page in range(3):
+            for _ in range(6):
+                tok = f"fact{doc_id}x{lid}"
+                layouts.append({"layout_id": lid, "page_id": page, "type": "Text", "modality": "text",
+                                "text": f"{words(14)} {tok}", "ocr_text": "", "vlm_text": "", "bbox": [0, 0, 1, 1]})
+                by_mod["text"].append((layouts[-1], tok))
+                lid += 1
+            if page < 2:
+                for mod, typ in (("figure", "Figure"), ("table", "Table")):
+                    tok = f"fact{doc_id}{mod[0]}{lid}"
+                    layouts.append({"layout_id": lid, "page_id": page, "type": typ, "modality": mod, "text": "",
+                                    "ocr_text": f"raw {tok}", "vlm_text": f"{words(10)} {tok}", "bbox": [0, 0, 1, 1]})
+                    by_mod[mod].append((layouts[-1], tok))
+                    lid += 1
+        ref = lambda lay: {"modality": lay["modality"], "page_id": lay["page_id"], "layout_id": lay["layout_id"]}  # noqa: E731
+        qn = 0
+        # single hop: one text unit
+        for _ in range(3):
+            lay, tok = rng.choice(by_mod["text"])
+            bench.append({"doc_id": doc_id, "question_type": "single_hop", "sh_id": f"sh_{doc_id}_{qn}",
+                          "question": f"what is said about {tok} {words(2)}", "final_answer": "a",
+                          "evidence_sources": [ref(lay)]})
+            qn += 1
+        # bridge chain: text + figure
+        for _ in range(2):
+            (l1, t1), (l2, t2) = rng.choice(by_mod["text"]), rng.choice(by_mod["figure"])
+            bench.append({"doc_id": doc_id, "question_type": "bridge_chain", "mh_id": f"mh_{doc_id}_{qn}",
+                          "question": f"how does {t1} relate to {t2}", "final_answer": "b", "hop_path": [],
+                          "cross_modal": True, "cross_page": l1["page_id"] != l2["page_id"],
+                          "evidence_sources": [ref(l1), ref(l2)]})
+            qn += 1
+        # synthesis: text + table, one reference repeated
+        for _ in range(2):
+            (l1, t1), (l2, t2) = rng.choice(by_mod["text"]), rng.choice(by_mod["table"])
+            pts = [{"source_page": l["page_id"], "source_layout": l["layout_id"], "source_modality": l["modality"],
+                    "fact": "f"} for l in (l1, l2, l1)]
+            bench.append({"doc_id": doc_id, "question_type": "synthesis", "sq_id": f"sq_{doc_id}_{qn}",
+                          "question": f"summarise {t1} and {t2}",
+                          "answer": {"evidence_points": pts, "synthesis_conclusion": "c"}})
+            qn += 1
+        if edge_cases and d == 0:
+            empty = {"layout_id": lid, "page_id": 0, "type": "Text", "modality": "text", "text": "  ",
+                     "ocr_text": "", "vlm_text": "", "bbox": [0, 0, 1, 1]}
+            layouts.append(empty)
+            bench.append({"doc_id": doc_id, "question_type": "single_hop", "sh_id": f"sh_{doc_id}_empty",
+                          "question": "what is in the empty unit", "final_answer": "x",
+                          "evidence_sources": [ref(empty)]})
+            facts["excluded_qids"].append(f"sh_{doc_id}_empty")
+            lid += 1
+            fig = {"layout_id": lid, "page_id": 1, "type": "Figure", "modality": "figure", "text": "",
+                   "ocr_text": f"ocronly{doc_id}", "vlm_text": "", "bbox": [0, 0, 1, 1]}
+            layouts.append(fig)
+            facts["ocr_fallback_unit"] = f"d{doc_id}-p1-l{lid}"
+            lid += 1
+            lay, tok = by_mod["text"][0]
+            bench.append({"doc_id": doc_id, "question_type": "bridge_chain", "mh_id": f"mh_{doc_id}_flag",
+                          "question": f"what about {tok}", "final_answer": "y", "hop_path": [],
+                          "cross_modal": False, "cross_page": False,
+                          "evidence_sources": [ref(lay), ref(fig)]})
+            facts["flag_disagreements"] += 1
+        infos.append({"doc_id": doc_id, "doc_name": f"doc{doc_id}.pdf", "domain": domains[d % 3],
+                      "num_pages": 3, "layouts": layouts})
+    if edge_cases:
+        infos.append({"doc_id": 9999, "doc_name": "extra.pdf", "domain": "Laws", "num_pages": 1,
+                      "layouts": [{"layout_id": 0, "page_id": 0, "type": "Text", "modality": "text",
+                                   "text": "unused", "ocr_text": "", "vlm_text": "", "bbox": [0, 0, 1, 1]}]})
+    (root / "annotations" / "benchmark.json").write_text(json.dumps(bench), encoding="utf-8")
+    (root / "loaded_info.json").write_text(json.dumps(infos), encoding="utf-8")
+    facts["n_questions_written"] = len(bench)
+    return facts

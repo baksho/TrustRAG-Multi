@@ -1,0 +1,66 @@
+{
+  "documents": 201,
+  "units": 64969,
+  "units_by_type": {
+    "text": 58531,
+    "figure": 4586,
+    "table": 1852
+  },
+  "units_per_doc_mean": 323.228855721393,
+  "questions": 2021,
+  "questions_by_type": {
+    "bridge_chain": 1011,
+    "single_hop": 302,
+    "synthesis": 708
+  },
+  "gold_units_mean": 2.2869866402770906,
+  "gold_units_max": 6,
+  "questions_needing_figure_or_table": 1350,
+  "questions_cross_modal": 771,
+  "questions_cross_page": 1593,
+  "unit_words_median": 27,
+  "units_over_200_words": 1298,
+  "gold_units_over_200_words": 0.10990913024664647,
+  "gold_units_over_380_words": 0.003028991778450887,
+  "loader_stats": {
+    "layouts": 67351,
+    "units_text": 58531,
+    "empty_text": 2336,
+    "units_figure": 4586,
+    "units_table": 1852,
+    "empty_figure": 39,
+    "empty_table": 7,
+    "evidence_refs": 4628,
+    "questions_bridge_chain": 1014,
+    "questions_single_hop": 302,
+    "questions_synthesis": 708,
+    "excluded_empty_gold": 3,
+    "excluded_empty_gold_bridge_chain": 3,
+    "documents": 201,
+    "questions": 2021,
+    "units": 64969
+  },
+  "note_long_units": "Word counts are a proxy: roughly 1.3 word pieces per word, so 200 words is about 256 tokens (the MiniLM limit) and 380 words about 512 tokens (the e5/bge limit).",
+  "split": {
+    "tune_documents": 51,
+    "test_documents": 150,
+    "test_questions": 1530
+  },
+  "bm25_preview_recall@5_test": {
+    "all_questions": {
+      "mean": 0.6015686274509803,
+      "ci_low": 0.5688585248499678,
+      "ci_high": 0.6338693180973515,
+      "n": 1530,
+      "n_clusters": 150
+    },
+    "questions_needing_figure_or_table": {
+      "mean": 0.5696088099934254,
+      "ci_low": 0.5282038616963515,
+      "ci_high": 0.6098573560134238,
+      "n": 1014,
+      "n_clusters": 125
+    },
+    "note": "BM25 only, within one document, test split. A sanity check of data and loader, not a study result."
+  }
+}

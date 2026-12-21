@@ -37,12 +37,18 @@ def evaluate_config(
     flush_every: int = 50,
     keep_rankings: int = 20,
     progress: bool = True,
+    flush_reranker_every: int | None = None,
 ) -> dict:
     """Evaluate one config on examples with gold evidence (resumable).
 
     The result file is keyed by the config *and* the retriever signature
     and question set, so results are never reused across splits, encoders
     or stores.
+
+    ``flush_reranker_every`` (default: same as ``flush_every``) sets how often
+    the reranker score cache is written. That cache is one JSON file, so with
+    many configs and a large corpus a rarely-written cache avoids rewriting a
+    big file hundreds of times.
     """
     out_dir = ensure_dir(out_dir)
     exs = [e for e in examples if e.has_gold_evidence]
@@ -60,7 +66,9 @@ def evaluate_config(
             it = tqdm(exs, desc=cfg.name or cfg.method, leave=False)
         except ImportError:
             pass
+    flush_rr = flush_every if flush_reranker_every is None else flush_reranker_every
     pending = 0
+    pending_rr = 0
     for ex in it:
         if ckpt.done(ex.qid):
             continue
@@ -69,11 +77,14 @@ def evaluate_config(
         m["top"] = ranked[:keep_rankings]
         ckpt.put(ex.qid, m, flush=False)
         pending += 1
+        pending_rr += 1
         if pending >= flush_every:
             ckpt.flush()
+            pending = 0
+        if pending_rr >= flush_rr:
             if retriever.reranker is not None:
                 retriever.reranker.flush()
-            pending = 0
+            pending_rr = 0
     ckpt.flush()
     if retriever.reranker is not None:
         retriever.reranker.flush()

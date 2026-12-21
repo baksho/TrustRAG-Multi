@@ -9,6 +9,8 @@ matplotlib>=3.7
 # Models and data (Phase 1)
 sentence-transformers>=3.0
 datasets>=2.18
+huggingface_hub>=0.23   # TopoGraphRAG-Bench download
+zstandard>=0.22         # extract its .tar.zst archive
 
 # Document parsing
 pymupdf>=1.24

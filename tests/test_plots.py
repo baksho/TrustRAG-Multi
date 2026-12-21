@@ -5,6 +5,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import numpy as np
+import pytest
 from matplotlib import font_manager as fm
 
 from trustrag.evaluation import plots
@@ -54,3 +55,24 @@ def test_use_serif_sets_global_default():
     plots.use_serif()
     assert matplotlib.rcParams["font.family"] == ["serif"]
     assert matplotlib.rcParams["font.serif"] == plots.SERIF_FAMILIES
+
+
+def test_multi_bars_are_serif_and_limited_to_four_series(tmp_path):
+    matplotlib.rcdefaults()
+    s = {n: [(0.5, 0.4, 0.6), (0.3, 0.2, 0.4)] for n in ("A", "B", "C", "D")}
+    fig = plots.multi_bars(["e5", "bge"], s, "Title", "Recall@5", tmp_path / "m.png")
+    _assert_serif(fig)
+    assert (tmp_path / "m.png").stat().st_size > 0
+    with pytest.raises(ValueError):
+        plots.multi_bars(["e5"], {**s, "E": [(0.1, 0.0, 0.2)]}, "t", "x")
+
+
+def test_alpha_stability_and_forest_are_serif():
+    matplotlib.rcdefaults()
+    fig = plots.alpha_stability({"e5": {"alphas": [0.9, 0.9, 0.8], "consensus": 0.9},
+                                 "bge": {"alphas": [0.5, 0.6, 0.5], "consensus": 0.5}}, "α stability")
+    _assert_serif(fig)
+    matplotlib.rcdefaults()
+    fig = plots.forest([("e5 + rr", 0.01, -0.01, 0.03, 0.4), ("bge + rr", 0.03, 0.01, 0.05, 0.01)],
+                       "Primary comparison", "Δ recall@5")
+    _assert_serif(fig)

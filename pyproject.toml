@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-models = ["sentence-transformers>=3.0", "datasets>=2.18"]
+models = ["sentence-transformers>=3.0", "datasets>=2.18", "huggingface_hub>=0.23", "zstandard>=0.22"]
 pdf = ["pymupdf>=1.24"]
 dev = ["pytest>=7"]
 

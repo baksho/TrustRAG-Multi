@@ -20,6 +20,7 @@ differ, this file is authoritative.
 10. [Phases and status](#10-phases-and-status)
 11. [Glossary](#11-glossary)
 12. [References](#12-references)
+13. [Robustness study](#13-robustness-study)
 
 ---
 
@@ -529,3 +530,60 @@ References were checked against OpenAlex (title, authors, year and DOI or arXiv 
 20. Y.-F. Yeh, L. Tao, M. Dong, T. Huang, J. Yu, P. Torr, C. Xu. *Retrieval-Augmented Linguistic Calibration.* arXiv:2605.19344, 2026.
 21. M. Kang, N. M. Gürel, N. Yu, D. Song, B. Li. *C-RAG: Certified Generation Risks for Retrieval-Augmented Language Models.* ICML 2024. arXiv:2402.03181
 22. S. Mittal, M. Farag, M. Lu. *UR-RAG: Unified Risk Calibration for Retrieval-Augmented Generation.* Research Square preprint, 2026 (**not peer reviewed**). DOI: 10.21203/rs.3.rs-9985651/v1
+
+---
+
+## 13. Robustness study
+
+*Status: implemented and tested offline; not yet run on real models.* Code: `trustrag/evaluation/robustness.py`, `stats.py`,
+`trustrag/ingestion/topographrag.py`; entry point `notebooks/03_robustness.ipynb`.
+
+### 13.1 Question and plan
+
+Phase 1 found Hybrid (convex) + rerank equal to Dense + rerank on QASPER with one encoder, one reranker and one tuning sample. The study asks
+whether this holds for five encoders, two rerankers and a second dataset whose tables and figures carry content. The plan below was fixed before any
+result was computed; deviations will be listed next to the results.
+
+### 13.2 Per-encoder fusion weight and repeated tuning
+
+For an encoder, the first-stage hybrid score of unit *u* for question *q* is `alpha * D(u) + (1 - alpha) * B(u)`, where D and B are the
+min-max-normalised dense and BM25 scores over the candidate pool (Section 5). For each tuning question the dense and BM25 scores are computed once and
+re-fused for every alpha on the grid {0, 0.1, ..., 1}, giving a matrix M[q, alpha] of citation recall@5. A tuning sample is a set of documents; its
+alpha is the grid point with the highest mean of M over the sample's questions, ties going to the point nearest 0.5 (then the lower one), which is the rule
+of Phase 1. Sample *i* draws its documents with `random.Random(13 + i)` from the id-sorted pool; with the 888 QASPER training papers and 300 papers per
+sample, sample 0 is the Phase 1 tuning set. The alpha used on the test set is the median over the 5 samples, snapped to the grid. The test recall under every
+other alpha that a sample chose is reported (first stage only). If the samples disagree strongly for an encoder, one tuning run is not reliable for it.
+Because the pool of TopoGraphRAG-Bench is small (51 documents, 30 per sample), samples overlap by about 60% on average and the spread understates the uncertainty.
+
+### 13.3 Document-level bootstrap
+
+Questions of one document share a candidate pool and are not independent. Let a document *c* have N_c questions with per-question values summing to S_c.
+Each bootstrap draw selects C documents with replacement and computes `sum(S_c) / sum(N_c)` over the draw, so the statistic is the question-weighted mean
+exactly as in the data. For a paired comparison the values are the per-question differences between two configurations. The 95% interval is the 2.5th to 97.5th
+percentile of 10,000 draws; the two-sided p-value is `min(1, 2 * (min(#draws <= 0, #draws >= 0) + 1) / (10,000 + 1))`, which is never exactly zero. With every
+question in its own cluster the procedure reproduces the question-level bootstrap (tested); with real documents the intervals are wider.
+
+### 13.4 Multiple comparisons
+
+Holm's step-down procedure: sort the m p-values ascending, multiply the i-th smallest (i = 0, ..., m-1) by m - i, take the running maximum, cap at 1. It controls
+the chance of any false positive among the m tests and is never less powerful than Bonferroni. The **primary family** is Hybrid (convex) + rerank minus Dense + rerank
+for each (encoder, reranker) pair: 10 tests per dataset, corrected within the dataset; the notebook also reports a stricter correction over both datasets (20 tests).
+Secondary families (hybrid vs dense without reranker: 5; reranking effect on hybrid: 10; second reranker vs first: 5) are each corrected on their own. Subgroup tables and
+RRF are descriptive only.
+
+### 13.5 TopoGraphRAG-Bench in this repository
+
+Unit identifier `d{doc_id}-p{page_id}-l{layout_id}`. Text layouts use their text; figure and table layouts use the vision-language-model text (default), falling back
+to OCR text when it is empty (`visual_text` = `vlm`, `ocr` or `both`; chosen before any result). Units with no text are dropped; a question that needs one is excluded and
+counted (3 of 2,024 with the default). Duplicate evidence references are removed. Whether a question is cross-modal or cross-page is recomputed from its gold units; disagreements with the
+annotation flag are counted. There is one gold set per question (one annotation, not several annotators). Tuning pool: about a quarter of the documents, stratified by domain
+(seed 13); the rest is the test set. Retrieval is within one document.
+
+### 13.6 Threats to validity specific to this study
+
+* The questions were generated by a language model and audited by humans on a sample, so their wording can favour lexical matching.
+* TopoGraphRAG-Bench samples MMDocIR; it is not an independent corpus.
+* Encoders cut text at their input limit (256 tokens for all-MiniLM-L6-v2, 512 for the others): by a word-count proxy about 11% of gold units exceed 256 tokens and 0.3% exceed 512.
+* Figure and table text comes from a vision-language model; retrieval quality on them depends on that description, not on the image.
+* Encoder and reranker families are not independent replicates; ten (encoder, reranker) cells per dataset are correlated through the shared questions and data.
+* The speed of `bge-reranker-base` on a T4 and its loading through sentence-transformers' `CrossEncoder` are unverified; the notebook checks that it ranks a relevant passage above an irrelevant one.

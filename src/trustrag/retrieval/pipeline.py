@@ -67,12 +67,17 @@ class HybridRetriever:
         reranker: CrossEncoderReranker | None = None,
         bm25_k1: float = 1.2,
         bm25_b: float = 0.75,
+        bm25: BM25Index | None = None,
     ):
         self.store = store
         self.encoder = encoder
         self.reranker = reranker
         self.cache_dir = Path(cache_dir)
-        self.bm25 = BM25Index([u.text for u in store.units], k1=bm25_k1, b=bm25_b)
+        # ``bm25`` lets several retrievers over the same store (one per encoder) share one index;
+        # it must have been built from this store with the same k1 and b.
+        if bm25 is not None and (bm25.k1, bm25.b) != (bm25_k1, bm25_b):
+            raise ValueError("a shared BM25 index must use the same k1 and b")
+        self.bm25 = bm25 if bm25 is not None else BM25Index([u.text for u in store.units], k1=bm25_k1, b=bm25_b)
         self.unit_emb: np.ndarray | None = None
         self.query_emb: dict[str, np.ndarray] = {}
         self._signature = {
@@ -82,6 +87,15 @@ class HybridRetriever:
             "reranker": reranker.model_name if reranker else None,
             "bm25": [bm25_k1, bm25_b],
         }
+
+    def set_reranker(self, reranker: CrossEncoderReranker | None) -> None:
+        """Swap the reranker (e.g. to compare several) and keep the signature honest.
+
+        The signature enters every result file's key, so results obtained with
+        different rerankers can never be mistaken for each other.
+        """
+        self.reranker = reranker
+        self._signature["reranker"] = reranker.model_name if reranker else None
 
     @property
     def signature(self) -> dict:
@@ -132,6 +146,53 @@ class HybridRetriever:
             raise RuntimeError("Dense scores need an encoder and prepare(examples) first")
         return self.unit_emb[rows] @ self.query_emb[ex.qid]
 
+    @staticmethod
+    def _fuse(d: np.ndarray, b: np.ndarray, cfg: RetrievalConfig) -> tuple[np.ndarray, np.ndarray]:
+        """Rank the scope by a fusion of dense scores ``d`` and BM25 scores ``b``."""
+        if cfg.method == "hybrid_minmax":
+            pool, fused = convex_fusion(d, b, cfg.alpha, cfg.k_candidates)
+        else:
+            pool, fused = rrf_fusion(d, b, cfg.k_candidates, cfg.k_rrf)
+        o = np.argsort(-fused, kind="stable")
+        ranked_pos, ranked_scores = pool[o], fused[o]
+        # Units outside the fusion pool are appended after it, ordered by RRF
+        # over the whole scope, so the ranking always covers the scope
+        # (needed for recall@k with large k). Their score is NaN: they were
+        # never scored by the fusion rule.
+        rest = np.setdiff1d(np.arange(len(d)), pool)
+        if len(rest):
+            rrf_all = 1.0 / (cfg.k_rrf + ranks(d)) + 1.0 / (cfg.k_rrf + ranks(b))
+            rest = rest[np.argsort(-rrf_all[rest], kind="stable")]
+            ranked_pos = np.concatenate([ranked_pos, rest])
+            ranked_scores = np.concatenate([ranked_scores, np.full(len(rest), np.nan)])
+        return ranked_pos, ranked_scores
+
+    def retrieve_alpha_sweep(
+        self, ex: QAExample, cfg: RetrievalConfig, alphas: Sequence[float]
+    ) -> dict[float, list[str]]:
+        """First-stage ranked unit ids for several fusion weights, scoring once.
+
+        Dense and BM25 scores of the question are computed a single time and
+        re-fused for each alpha, which is how the fusion weight is tuned
+        cheaply. Gives the same ranking as ``retrieve`` with
+        ``replace(cfg, alpha=a)`` (tested). ``cfg`` must be hybrid_minmax
+        without reranking.
+        """
+        from dataclasses import replace
+
+        if cfg.method != "hybrid_minmax" or cfg.rerank:
+            raise ValueError("alpha sweep needs a hybrid_minmax config without reranking")
+        rows = self._rows(ex, cfg)
+        if len(rows) == 0:
+            return {float(a): [] for a in alphas}
+        d = self._dense_scores(ex, rows)
+        b = self.bm25.scores(ex.question, rows)
+        out = {}
+        for a in alphas:
+            pos, _ = self._fuse(d, b, replace(cfg, alpha=float(a)))
+            out[float(a)] = [self.store.units[rows[p]].unit_id for p in pos]
+        return out
+
     def retrieve(self, ex: QAExample, cfg: RetrievalConfig, top_k: int | None = None) -> list[tuple[str, float]]:
         """Ranked (unit_id, score) list over the configured scope."""
         rows = self._rows(ex, cfg)
@@ -144,22 +205,7 @@ class HybridRetriever:
         else:
             d = self._dense_scores(ex, rows)
             b = self.bm25.scores(ex.question, rows)
-            if cfg.method == "hybrid_minmax":
-                pool, fused = convex_fusion(d, b, cfg.alpha, cfg.k_candidates)
-            else:
-                pool, fused = rrf_fusion(d, b, cfg.k_candidates, cfg.k_rrf)
-            o = np.argsort(-fused, kind="stable")
-            ranked_pos, ranked_scores = pool[o], fused[o]
-            # Units outside the fusion pool are appended after it, ordered by RRF
-            # over the whole scope, so the ranking always covers the scope
-            # (needed for recall@k with large k). Their score is NaN: they were
-            # never scored by the fusion rule.
-            rest = np.setdiff1d(np.arange(len(rows)), pool)
-            if len(rest):
-                rrf_all = 1.0 / (cfg.k_rrf + ranks(d)) + 1.0 / (cfg.k_rrf + ranks(b))
-                rest = rest[np.argsort(-rrf_all[rest], kind="stable")]
-                ranked_pos = np.concatenate([ranked_pos, rest])
-                ranked_scores = np.concatenate([ranked_scores, np.full(len(rest), np.nan)])
+            ranked_pos, ranked_scores = self._fuse(d, b, cfg)
 
         ranked = [
             (self.store.units[rows[p]].unit_id, float(s)) for p, s in zip(ranked_pos, ranked_scores)
