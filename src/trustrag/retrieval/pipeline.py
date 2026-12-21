@@ -89,8 +89,8 @@ class HybridRetriever:
         return dict(self._signature)
 
     # ---- shared precomputation -------------------------------------------
-    def prepare(self, examples: Sequence[QAExample]) -> None:
-        """Embed all units and all questions once (resumable caches)."""
+    def prepare_units(self) -> None:
+        """Embed all units once (resumable cache). No-op without an encoder."""
         if self.encoder is None:
             return
         texts = [u.text for u in self.store.units]
@@ -99,6 +99,21 @@ class HybridRetriever:
             self.encoder.encode_passages,
             self.cache_dir / "emb" / cache_key(self.encoder.slug, "units", texts),
         )
+
+    def embed_query(self, qid: str, question: str) -> None:
+        """Embed one ad-hoc question (not cached) so ``retrieve`` can serve it.
+
+        For interactive use (the demo); batch evaluation uses ``prepare``.
+        """
+        if self.encoder is None:
+            raise RuntimeError("embed_query needs an encoder")
+        self.query_emb[qid] = self.encoder.encode_queries([question])[0]
+
+    def prepare(self, examples: Sequence[QAExample]) -> None:
+        """Embed all units and all questions once (resumable caches)."""
+        if self.encoder is None:
+            return
+        self.prepare_units()
         qtexts = [e.question for e in examples]
         q = cached_encode(
             qtexts,
