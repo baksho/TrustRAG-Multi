@@ -101,3 +101,93 @@ def test_parse_pdf(tmp_path):
     assert not any("800" in s for s in texts)
     assert all(u.page == 1 for u in units)
     DocumentStore(units)  # ids unique
+
+
+# --------------------------------------------------------------------------- #
+# Section-heading evidence (QASPER marks headings as evidence on real data)
+# --------------------------------------------------------------------------- #
+from collections import Counter  # noqa: E402
+
+from trustrag.ingestion import mapping_report  # noqa: E402
+from trustrag.ingestion.qasper import _match_evidence, _norm  # noqa: E402
+from trustrag.schema import EvidenceUnit  # noqa: E402
+
+
+def _with_heading_evidence(raw_paper):
+    # annotator 1 cites a paragraph *and* the "Results" heading
+    raw_paper["qas"][0]["answers"][0]["answer"]["evidence"].append("Results")
+    return normalize_paper(dict(raw_paper, id="P1"))
+
+
+def test_heading_evidence_is_excluded_by_default_and_reported(raw_paper):
+    units, examples, stats = build_qasper([_with_heading_evidence(raw_paper)])
+    ex = {e.qid: e for e in examples}
+    assert ex["q1"].gold_evidence[0] == ["P1::s0p1"]            # paragraph kept, heading not gold
+    assert ex["q1"].meta["heading_evidence"] == ["Results"]
+    assert stats["heading_excluded"] == 1
+    assert stats.get("text_unmatched", 0) == 0                  # a heading is not a matching failure
+    assert mapping_rate(stats) == 1.0
+    rep = mapping_report(stats)
+    assert rep["heading_excluded"] == 1 and rep["mapping_rate_incl_headings"] < 1.0
+    assert rep["questions_with_heading_evidence"] == 1 and rep["questions_only_heading_evidence"] == 0
+    assert not any(u.meta.get("kind") == "heading" for u in units)
+
+
+def test_include_headings_makes_them_units_and_gold(raw_paper):
+    units, examples, stats = build_qasper([_with_heading_evidence(raw_paper)], include_headings=True)
+    heads = {u.unit_id: u for u in units if u.meta.get("kind") == "heading"}
+    assert set(heads) == {"P1::h0", "P1::h1"}                   # Introduction, Results
+    assert heads["P1::h1"].text == "Results" and heads["P1::h1"].evidence_type == "text"
+    ex = {e.qid: e for e in examples}
+    assert ex["q1"].gold_evidence[0] == ["P1::s0p1", "P1::h1"]
+    assert "heading_evidence" not in ex["q1"].meta
+    assert stats["heading_exact"] == 1 and stats.get("heading_excluded", 0) == 0
+    assert mapping_report(stats)["mapping_rate_incl_headings"] == 1.0
+
+
+def test_heading_never_matches_a_paragraph_loosely():
+    """Regression: on real QASPER, headings were 'contained' in paragraphs that mention them
+    ("Word-Level Knowledge Distillation") or contained a 1-character unit ("{")."""
+    paper = {
+        "id": "P9", "title": "", "abstract": "",
+        "sections": [
+            {"section_name": "Word-Level Knowledge Distillation",
+             "paragraphs": ["We call this approach word-level knowledge distillation and show it in Figure 1 (left)."]},
+            {"section_name": "Initial Classifier C0 mathbf {C_0} and its training",
+             "paragraphs": ["{"]},
+        ],
+        "floats": [],
+        "qas": [{"question": "q?", "question_id": "r1", "answers": [{
+            "unanswerable": False, "extractive_spans": [], "yes_no": True, "free_form_answer": "",
+            "evidence": ["Word-Level Knowledge Distillation", "Initial Classifier C0 mathbf {C_0} and its training"],
+        }]}],
+    }
+    _, examples, stats = build_qasper([paper])
+    assert examples[0].gold_evidence == []                       # nothing mapped
+    assert stats["heading_excluded"] == 2
+    assert stats.get("text_contained", 0) == 0 and stats.get("text_unmatched", 0) == 0
+    assert stats["questions_only_heading_evidence"] == 1
+
+
+def test_containment_needs_near_identity_and_min_length():
+    ev = "the quick brown fox jumps over the lazy dog near the old river bank"      # 69 chars
+    cases = {
+        "{": False,                                                          # 1-char unit inside the evidence
+        "the quick brown fox jumps over the lazy dog": False,                # prefix: ratio ~0.64
+        ev + " .": True,                                                     # trailing punctuation: ratio ~0.97
+    }
+    for unit_text, should_match in cases.items():
+        st = Counter()
+        u = EvidenceUnit("u1", "P", unit_text, "text")
+        got = _match_evidence(ev, [u], st)
+        assert (got == "u1") == should_match, unit_text
+        if should_match:
+            assert st["text_contained"] == 1
+
+
+def test_short_text_is_never_fuzzy_matched():
+    st = Counter()
+    u = EvidenceUnit("u1", "P", "Email classifier", "text")             # 2 tokens
+    assert _match_evidence("email classifier", [EvidenceUnit("u0", "P", "Email  classifier", "text")], st) == "u0"  # exact
+    assert _match_evidence("Email classifiers", [u], st) is None        # would be Jaccard 0.33 anyway; still unmatched
+    assert st["text_unmatched"] == 1

@@ -146,6 +146,172 @@ Answer correctness is always scored against gold answers, never against evidence
 not predict its own input. Baselines: **A** = dense retrieval over a text-only index; **B** = BM25 + dense + reranker over
 a text-only index.
 
+## Phase 1 results
+
+First real run: QASPER *test* split (416 papers, 23,001 evidence units of which 2,878 are tables/figures, 1,451 questions,
+**1,351 with gold evidence**, 253 of them needing a table or figure), real models, one run, seed 13. The dense encoder
+(`intfloat/e5-small-v2`) and the fusion weight (α = 0.9) were chosen on 300 *train* papers only; the test split was touched
+once. Metric: **citation recall@k**, the share of the gold evidence units found in the top *k* (best over annotators).
+Intervals are 95% paired-bootstrap percentile intervals over questions (10,000 resamples for the paired tests, 5,000 for
+the error bars in the figures).
+
+> **Provenance.** The numbers come from the Colab run of `notebooks/01_phase1_retrieval.ipynb`. After that run the QASPER
+> loader was corrected (see [`DESIGN.md`](DESIGN.md#7-data-and-experimental-protocol)); this changed the gold evidence of
+> only 2 of the 1,351 test questions and none of the tuning questions, so the saved rankings were re-scored instead of
+> re-run: `python scripts/rescore_phase1.py` reproduces every table below from the saved rankings and first checks
+> that it reproduces the original run's own tables from the unmodified rankings (maximum difference about 1e-16). The
+> corrections moved no reported number by more than 0.0012. Re-running the notebook should give the same numbers.
+> Tables and figures: [`results/phase1/`](results/phase1/).
+
+### Retrieval quality (test, n = 1,351)
+
+| Configuration | R@1 | R@5 | R@10 | Full R@10 | MRR | nDCG@10 |
+|---|---|---|---|---|---|---|
+| BM25 | 0.181 | 0.503 | 0.663 | 0.594 | 0.393 | 0.423 |
+| BM25 + rerank | 0.280 | 0.626 | 0.762 | 0.690 | 0.508 | 0.534 |
+| Dense | 0.260 | 0.603 | 0.765 | 0.697 | 0.494 | 0.525 |
+| Dense + rerank | 0.283 | 0.637 | 0.781 | 0.709 | 0.518 | 0.546 |
+| Hybrid (RRF) | 0.232 | 0.583 | 0.746 | 0.673 | 0.460 | 0.496 |
+| Hybrid (RRF) + rerank | 0.282 | 0.637 | 0.781 | 0.708 | 0.517 | 0.545 |
+| Hybrid (convex) | 0.261 | 0.610 | 0.769 | 0.700 | 0.496 | 0.527 |
+| Hybrid (convex) + rerank | 0.282 | 0.637 | 0.781 | 0.708 | 0.517 | 0.545 |
+
+R = citation recall, MRR/nDCG as defined in [`DESIGN.md`](DESIGN.md). Hybrid (convex) is the configuration used as
+"TrustRAG retrieval" in later phases (α = 0.9, so it is 90% dense score).
+
+![RQ2: retrieval methods](results/phase1/figures/rq2_retrieval.png)
+
+### RQ2 — does hybrid retrieval beat dense retrieval?
+
+| Comparison | Δ recall@5 | 95% CI | p |
+|---|---|---|---|
+| BM25 vs Dense | −0.101 | [−0.126, −0.075] | <0.001 |
+| BM25 + rerank vs Dense | +0.023 | [+0.002, +0.044] | 0.034 |
+| BM25 + rerank vs BM25 | +0.123 | [+0.102, +0.145] | <0.001 |
+| Dense + rerank vs Dense | +0.034 | [+0.014, +0.054] | <0.001 |
+| Hybrid (RRF) vs Dense | −0.020 | [−0.040, +0.000] | 0.054 |
+| Hybrid (RRF) + rerank vs Dense | +0.034 | [+0.013, +0.054] | 0.002 |
+| Hybrid (RRF) + rerank vs Hybrid (RRF) | +0.054 | [+0.034, +0.074] | <0.001 |
+| Hybrid (convex) vs Dense | +0.007 | [−0.003, +0.016] | 0.183 |
+| Hybrid (convex) + rerank vs Dense | +0.034 | [+0.013, +0.054] | 0.001 |
+| Hybrid (convex) + rerank vs Hybrid (convex) | +0.027 | [+0.007, +0.046] | 0.006 |
+
+*Not in this run.* With the encoder used, hybrid fusion does not improve on dense retrieval: the convex combination is
+indistinguishable from dense (+0.007, interval contains 0), RRF is somewhat worse (−0.020, interval just touches 0), and once a cross-encoder reranker is
+applied all fusion variants land at recall@5 ≈ 0.637, the same as dense + rerank. The tuning split already pointed this
+way: the best α was 0.9 and α = 1.0 (pure dense) was only about 0.011 lower (recall@5 0.482 vs 0.471; no interval was
+computed for this tuning difference).
+
+![Fusion weight search](results/phase1/figures/alpha_search.png)
+
+What the data do support: BM25 alone is clearly worse than dense (−0.101), and the reranker helps every first stage
+(+0.027 to +0.123), most for BM25. After reranking the picture is tighter still: Hybrid (convex) + rerank vs. Dense + rerank is −0.0004 with an interval of
+[−0.0014, +0.0002] (the two pipelines return almost the same top five, so the interval is narrow), while BM25 + rerank is
+*worse* than Dense + rerank (−0.011, [−0.020, −0.003]).
+
+### RQ1 — does multimodal retrieval beat text-only retrieval?
+
+| Retriever | Questions | n | Δ recall@5 (multimodal − text-only) | 95% CI | p |
+|---|---|---|---|---|---|
+| Dense | all questions | 1351 | +0.003 | [−0.005, +0.012] | 0.462 |
+| Dense | gold includes table/figure | 253 | +0.082 | [+0.050, +0.117] | <0.001 |
+| Dense + rerank | all questions | 1351 | +0.005 | [−0.002, +0.012] | 0.150 |
+| Dense + rerank | gold includes table/figure | 253 | +0.065 | [+0.037, +0.095] | <0.001 |
+| Hybrid (convex) + rerank | all questions | 1351 | +0.007 | [−0.001, +0.014] | 0.079 |
+| Hybrid (convex) + rerank | gold includes table/figure | 253 | +0.065 | [+0.037, +0.095] | <0.001 |
+
+Across all questions the multimodal index is no better than a text-only index (+0.003 to +0.007, every interval contains
+0). On the 253 questions whose gold evidence includes a table or figure it is better by 0.065–0.082 (p < 0.001).
+
+![RQ1: multimodal index on float questions](results/phase1/figures/rq1_multimodal.png)
+
+Recall@5 by evidence type (questions whose gold contains that type; 220 with a table, 37 with a figure):
+
+| Index | Text | Table | Figure |
+|---|---|---|---|
+| Dense, text-only | 0.640 | 0.000 | 0.000 |
+| Dense, multimodal | 0.625 | 0.248 | 0.108 |
+| Dense + rerank, text-only | 0.674 | 0.000 | 0.000 |
+| Dense + rerank, multimodal | 0.664 | 0.189 | 0.108 |
+
+**How to read this.** The RQ1 gap on float questions is partly true by construction: QASPER provides floats only as
+captions, and a text-only index contains no floats, so its recall on them is 0 by definition. The informative findings
+are the others: (a) the gain does not show up over all questions, because only 253 of 1,351 questions need a float, and
+(b) the multimodal index loses a little on text evidence (text recall 0.640 → 0.625 for dense, 0.674 → 0.664 with
+reranking; point estimates, no interval computed), because float units compete with text for the top five. The figure
+recall (0.108, n = 37) is based on very few questions and is noisy. Table recall drops from 0.248 to 0.189 after reranking
+(point estimates only); one possible reason is that linearized tables look unlike the passages the reranker was trained on,
+but this was not tested.
+
+### Baselines
+
+| Comparison | Δ recall@5 | 95% CI | p |
+|---|---|---|---|
+| TrustRAG vs baseline A | +0.037 | [+0.016, +0.057] | 0.001 |
+| TrustRAG vs baseline B | +0.007 | [−0.001, +0.014] | 0.079 |
+| baseline B vs baseline A | +0.030 | [+0.010, +0.050] | 0.003 |
+
+Baseline A = dense, text-only; baseline B = hybrid + reranker, text-only; TrustRAG = hybrid + reranker over the multimodal
+index. Most of the gain over A comes from the reranker (B vs. A, +0.030). The multimodal index adds +0.007 on top of B,
+which is not significant on its own (p = 0.079).
+
+Dense encoder selection (recall@5):
+
+| Encoder | Tuning (train, 300 papers) R@5 | Test R@5 |
+|---|---|---|
+| `BAAI/bge-small-en-v1.5` | 0.447 | 0.593 |
+| `intfloat/e5-small-v2` | 0.471 | 0.603 |
+| `sentence-transformers/all-MiniLM-L6-v2` | 0.375 | 0.537 |
+
+### Caveats
+
+- **One run, one seed**, small encoders (`e5-small-v2`, `bge-small`, `MiniLM`) and one reranker
+  (`cross-encoder/ms-marco-MiniLM-L6-v2`). A larger or a weaker encoder could change the RQ2 conclusion; this run does not
+  say how hybrid fusion behaves with other encoders.
+- **Bootstrap over questions** treats questions as independent, but questions from the same paper are correlated, so the
+  intervals are probably somewhat too narrow. No correction for the number of comparisons was applied; the p-values near
+  0.03–0.08 should be read with that in mind.
+- **Section headings.** QASPER annotators sometimes cite a section heading as evidence. Headings are not indexed by
+  default (they are not content). This changes which gold units a question has, so recall is not comparable to numbers
+  computed with headings as units. For BM25 on the test split, indexing headings *lowered* recall@5 by 0.030
+  ([−0.040, −0.021]); the same check for the dense retrievers was not run (`INCLUDE_HEADINGS` in the notebook does it).
+- **Captions only.** Tables and figures enter the index as their captions (QASPER provides no table or figure content),
+  which is why Phase 2 adds table-body and figure-description evidence.
+- **MRR** is computed from the saved top-20 rankings; for the two re-scored questions with no gold unit in the top 20 it
+  is bounded rather than exact, an effect of less than 1e-4 on the mean.
+- Absolute recall values are specific to this evidence definition and should not be compared with numbers reported for
+  other QASPER evidence metrics without checking the definition.
+- Model versions are not pinned (see *Reproducibility notes*).
+
+## Demo: your own PDFs
+
+Phase 1 ends with a working path from a PDF to ranked evidence. Retrieval only: no generated answer yet (Phase 2) and no
+confidence estimate (Phase 3). Each result gives the document, page, evidence type (text / table / figure), the unit id
+that Phase 2 will cite, and a **cropped image of the exact region in the PDF** (outlined in red), so every hit can be
+checked by eye.
+
+```bash
+# BM25 only: no model download
+python -m trustrag.demo paper.pdf -q "What is the error after scaling?" --mode bm25 --crop-dir crops/
+# the evaluated pipeline: e5-small-v2 + BM25 (alpha 0.9) + cross-encoder reranker (downloads two small models once)
+python -m trustrag.demo paper.pdf other.pdf -q "Which factory is hardest?" --types text,table -k 3
+```
+
+In Colab use `notebooks/02_demo_user_documents.ipynb` (upload PDFs, ask questions, see the crops). Without an upload it
+runs on a built-in synthetic two-column paper. The `full` mode uses the models and fusion weight selected in Phase 1 on QASPER;
+this says nothing about how well *your* PDFs are parsed.
+
+**Checked on:** a synthetic two-column PDF and a LaTeX two-column paper (booktabs table, raster and vector figure).
+That check found and fixed three parser defects: rows of tables with horizontal rules only were merged into one row,
+tick labels of vector charts entered the index as text, and words hyphenated at a line end stayed split. **Not checked:**
+`full` mode with real models on user PDFs, scanned documents (rejected: they need OCR), PDFs from other producers (Word,
+InDesign, scanners with OCR layers), and non-English documents.
+
+**Known limits.** Only raster images become figure units, and only their captions are searched; vector charts are not
+detected (their caption is still found as text). Tables rely on ruling lines or text alignment and can come out wrong
+for unusual layouts, so look at the crop. A paragraph continuing in the next column or page is two units. Reading order
+follows the PDF's content stream, which is column by column for LaTeX but not guaranteed for every producer.
+
 ## Progress checklist
 
 **Legend:** checked = done. "Offline" means unit-tested and smoke-tested on synthetic data, but not yet run on real data.
@@ -156,7 +322,7 @@ a text-only index.
 - [x] Core schema (`EvidenceUnit`, `QAExample`) and `DocumentStore` with stable evidence IDs
 - [x] Atomic file IO, resumable checkpoints, seeding
 - [x] QASPER loader (HuggingFace Parquet branch or raw JSON) with gold-evidence mapping and mapping-rate check
-- [x] PDF parser (text blocks, tables linearized row by row, raster figures with captions)
+- [x] PDF parser (text blocks, tables linearized row by row, raster figures with captions; checked on a real two-column LaTeX PDF, see [Demo](#demo-your-own-pdfs))
 - [x] BM25 (own implementation, checked against a reference implementation)
 - [x] Dense retrieval with model-specific prefixes and sharded, resumable embedding cache
 - [x] Hybrid fusion: normalized convex combination and RRF
@@ -165,12 +331,12 @@ a text-only index.
 - [x] Paired bootstrap, resumable experiment runner, α tuning with tie-break
 - [x] Result plots with 95% confidence intervals
 - [x] Phase 1 notebook (Colab-ready) with smoke-test mode
-- [x] Offline test suite (23 tests) and offline notebook execution
+- [x] Offline test suite (47 tests) and offline notebook execution
 - [x] README, `DESIGN.md`, LICENSE
-- [ ] **Run the Phase 1 notebook on Colab with real QASPER and real models**
-- [ ] Check the QASPER evidence-mapping rate on real data and fix the loader if needed
-- [ ] Record Phase 1 results in this README
-- [ ] Wire the PDF parser into a demo path for user-supplied documents
+- [x] Run the Phase 1 notebook on Colab with real QASPER and real models
+- [x] Check the QASPER evidence-mapping rate on real data and fix the loader (96% mapped → 100% of non-heading strings; section headings handled explicitly, see [`DESIGN.md`](DESIGN.md#7-data-and-experimental-protocol))
+- [x] Record Phase 1 results in this README (see [Phase 1 results](#phase-1-results))
+- [x] Wire the PDF parser into a demo path for user-supplied documents (`trustrag.demo`, `notebooks/02_demo_user_documents.ipynb`)
 
 **Phase 2 — Evidence grounding** (stages 5–8; RQ1 content, RQ2 coverage) — *planned*
 
@@ -205,15 +371,21 @@ TrustRAG-Multi/
 ├── pyproject.toml
 ├── requirements.txt
 ├── notebooks/
-│   └── 01_phase1_retrieval.ipynb      # main entry point for Phase 1 (Colab)
+│   ├── 01_phase1_retrieval.ipynb      # main entry point for Phase 1 (Colab)
+│   └── 02_demo_user_documents.ipynb   # demo: ask questions about your own PDFs (Colab)
 ├── src/trustrag/
 │   ├── schema.py                      # EvidenceUnit, QAExample
 │   ├── store.py                       # DocumentStore
 │   ├── utils.py                       # atomic IO, checkpoints, seeding
-│   ├── offline.py                     # offline stand-in models + synthetic data (smoke tests)
+│   ├── offline.py                     # offline stand-in models + synthetic data and PDF (smoke tests)
+│   ├── demo.py                        # PDFs -> index -> ranked, citable evidence (CLI: python -m trustrag.demo)
 │   ├── ingestion/                     # qasper.py, pdf_parser.py
 │   ├── retrieval/                     # bm25.py, dense.py, fusion.py, reranker.py, pipeline.py
 │   └── evaluation/                    # retrieval_metrics.py, runner.py, plots.py
+├── scripts/
+│   ├── audit_qasper_mapping.py        # evidence-mapping accounting + heading sensitivity (BM25)
+│   └── rescore_phase1.py              # re-score a finished run under the current loader; rebuilds tables and figures
+├── results/phase1/                    # Phase 1 tables (CSV), figures (PNG), rescoring report
 ├── tests/                             # offline pytest suite (no downloads)
 └── data/                              # raw / processed / benchmark (git-ignored contents)
 ```
@@ -245,12 +417,12 @@ is kept for Phase 3 calibration. Seed: 13.
 git clone https://github.com/baksho/TrustRAG-Multi
 cd TrustRAG-Multi
 pip install -r requirements.txt
-pytest -q          # offline, no downloads; 23 tests
+pytest -q          # offline, no downloads; 47 tests
 ```
 
 **Reproducibility notes.** The seed, split sizes and model IDs are set in the first notebook cell. Model weights are
 downloaded from the HuggingFace Hub and are not version-pinned yet, so results may change if a model repository is updated.
-Real-data numbers have not been produced yet.
+The Phase 1 numbers above come from one Colab run; the committed notebook has no outputs, so the saved run outputs are not in the repository (only the summary tables and figures under `results/phase1/`).
 
 ## References
 

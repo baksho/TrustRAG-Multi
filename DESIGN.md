@@ -165,7 +165,7 @@ better at the cost of completeness, and the comparison is itself a result for RQ
 
 * $q$: a question. $\mathcal{U}$: the set of evidence units (text paragraphs, table units, figure units).
 * $\mathcal{D}(q) \subseteq \mathcal{U}$: the retrieval scope of $q$ (the units of the paper the question is about, in QASPER).
-* $S_r(u,q)$: the score of unit $u$ from retriever $r \in \{\text{dense}, \text{BM25}\}$.
+* $S_r(u,q)$: the score of unit $u$ from retriever $r \in \lbrace \text{dense}, \text{BM25} \rbrace$.
 * $G_a(q)$: the gold evidence set (unit IDs) of annotator $a$. Annotators disagree, so metrics are computed per annotator
   and the maximum is taken (the QASPER convention). Questions with no gold evidence are excluded from retrieval metrics.
 * $R_k(q)$: the top-$k$ retrieved unit IDs.
@@ -269,7 +269,7 @@ to units of one evidence type (text, table, figure), using only annotators whose
 
 To compare configurations A and B on the same questions, let $d_i=m_B(q_i)-m_A(q_i)$. Resample questions with
 replacement ($10{,}000$ times), take the mean of $d$ in each resample, and report the percentile 95% interval and the
-two-sided bootstrap $p$-value $2\min\{P(\bar d^\ast\le0),P(\bar d^\ast\ge0)\}$ (capped at 1). Pairs with a NaN are dropped
+two-sided bootstrap $p$-value $2\min\lbrace P(\bar d^\ast\le0),P(\bar d^\ast\ge0) \rbrace$ (capped at 1). Pairs with a NaN are dropped
 (Efron, 1979).
 
 ### 5.9 Grounding metrics *(Phase 2)*
@@ -278,9 +278,9 @@ An answer is split into atomic claims $c_1,\dots,c_m$, each citing a set of evid
 whether a unit supports a claim. A claim is **supported** if at least one of its cited units supports it.
 
 $$
-\mathrm{EvidenceCoverage}=\frac{|\{j:\ c_j\text{ supported}\}|}{m},
+\mathrm{EvidenceCoverage}=\frac{|\lbrace j:\ c_j\text{ supported} \rbrace|}{m},
 \qquad
-\mathrm{CitationPrecision}=\frac{|\{(c,e):\ e\in E(c),\ e\text{ supports }c\}|}{|\{(c,e):\ e\in E(c)\}|}.
+\mathrm{CitationPrecision}=\frac{|\lbrace (c,e):\ e\in E(c),\ e\text{ supports }c \rbrace|}{|\lbrace (c,e):\ e\in E(c) \rbrace|}.
 $$
 
 > **Terminology note.** In this project "citation recall" is the *retrieval-side* quantity in Section 5.7. To my
@@ -295,7 +295,7 @@ $$
 x(q)=\big[\text{retrieval score},\ \text{reranker score},\ \text{evidence coverage},\ \text{answer–evidence agreement},\ \text{self-consistency}\big].
 $$
 
-Correctness $y\in\{0,1\}$ is always scored against the **gold answer**, never against evidence coverage, so the
+Correctness $y\in\lbrace 0,1 \rbrace$ is always scored against the **gold answer**, never against evidence coverage, so the
 confidence model does not predict its own input. Estimators compared for RQ3:
 
 1. single signals;
@@ -352,7 +352,7 @@ $$
 which is non-increasing in $\tau$. With $\hat R_n(\tau)=\frac1n\sum_{i=1}^n L_i(\tau)$, choose
 
 $$
-\hat\tau=\inf\Big\{\tau:\ \tfrac{n}{n+1}\hat R_n(\tau)+\tfrac{1}{n+1}\le\alpha\Big\}.
+\hat\tau=\inf\Big\lbrace \tau:\ \tfrac{n}{n+1}\hat R_n(\tau)+\tfrac{1}{n+1}\le\alpha\Big\rbrace.
 $$
 
 If calibration and test data are exchangeable, then $\mathbb{E}[L_{n+1}(\hat\tau)]\le\alpha$.
@@ -406,6 +406,7 @@ interesting results the project could produce.
 | Stress set *(Phase 3)* | Small hand-built set (about 50–100 questions) of Level 4–5 difficulty (cross-document reasoning, conflicting evidence). Used as a stress test, **not** as calibration training data. |
 | Splits | QASPER **train** (300 sampled papers): choose the dense encoder and $\alpha$. QASPER **test**: report results. QASPER **validation**: held out as the calibration set for Phase 3. |
 | Scope | Within the paper the question is about (QASPER's setting). Corpus-scope retrieval is implemented but not used in Phase 1. |
+| Gold evidence | Annotators' evidence strings (paragraphs, figure and table captions) are matched to units by normalized text. On the real data every non-heading string maps exactly (0 failures on train, validation and test). About 4% of the strings are **section headings** that annotators marked as evidence (e.g. `Experiments ::: Datasets`). These are *not* gold by default: a heading carries no answer content, and as retrieval units headings are distractors (BM25, test split: recall@5 falls by 0.030 on the other questions, 95% CI [0.021, 0.040]). They are counted separately and listed per question in `meta["heading_evidence"]`; `include_headings=True` switches to the alternative. `scripts/audit_qasper_mapping.py` reproduces the numbers. |
 | Labels | Correctness labels come for free from gold answers. Only the claim–evidence validation set and the stress set need hand labelling. |
 | Reproducibility | Fixed seed (13), cached embeddings and scores, atomic checkpoints, run keys that include configuration, retriever signature and question set. |
 
@@ -428,6 +429,11 @@ Selection uses only the tuning split. The test split is evaluated once per confi
   text-only index cannot contain a float unit at all. On questions that need a table or figure, part of the gap is
   therefore guaranteed. The informative quantities are how large the share of non-textual evidence is and whether adding
   float units hurts *text*-evidence recall. Real table content and figure descriptions arrive in Phase 2.
+* **Heading evidence is left out of the gold set.** On the test split 89 of the 1,372 questions with at least one answerable
+  annotation cite a section heading; 108 annotator evidence sets contain one, 105 of them next to real paragraphs or floats, which
+  are then scored on the paragraphs only (a slightly easier target). One question cites only headings and drops out of the
+  retrieval metrics. The cost of the alternative (headings as units) was measured for BM25 only; the dense and reranked
+  pipelines were not tested with headings.
 * **Evidence coverage is both an outcome and a feature.** It is reported as an outcome (Section 5.9) and used as an input to
   the confidence model (Section 5.10). Correctness is scored against gold answers, and the feature ablation separates the
   two roles.
@@ -445,9 +451,12 @@ Selection uses only the tuning split. The test split is evaluated once per confi
   a computed requirement).
 * **Compute.** Parsing, a cross-encoder, several embedding models and self-consistency sampling (multiple generations per
   question) are costly; everything runs on Colab, and self-consistency multiplies the cost of each experiment.
-* **Parser limits.** The PDF parser does not detect charts drawn as vector graphics, and scanned pages need OCR first.
-* **Not yet run on real data.** As of this writing the code is tested offline (unit tests and a synthetic smoke run) but
-  has not yet been run on real QASPER or real downloaded models.
+* **Parser limits.** The PDF parser does not detect charts drawn as vector graphics (their captions are still found as
+  text), scanned pages need OCR first, tables rely on ruling lines or text alignment, and a paragraph that continues in
+  the next column or page becomes two units. It was checked on one LaTeX two-column paper and one synthetic PDF, not on a
+  range of producers or languages.
+* **Single real run so far.** Phase 1 has been run once on real QASPER with real models (see the README's *Phase 1
+  results*); the generation, verification and trust stages have not been built yet and are tested offline only.
 
 ---
 

@@ -13,6 +13,19 @@ Two input layouts are supported and normalized to the same records:
 Gold evidence strings are mapped back to unit ids. Mapping statistics are
 returned so the match rate can be checked; low rates indicate a format
 problem and must not be ignored.
+
+**Section headings.** Annotators occasionally mark a section *heading* (QASPER
+joins nested names with ``" ::: "``, e.g. ``"Experiments ::: Datasets"``) as
+evidence. On the real data this is the *only* kind of evidence that is not a
+paragraph or a float: 141/141 (train), 127/127 (validation) and 219/219 (test)
+of the strings that matched no paragraph are exact section names. A heading
+carries no answer content, so by default (``include_headings=False``) such
+strings are *not* gold: they are counted separately (``heading_excluded``) and
+listed per question in ``QAExample.meta["heading_evidence"]``, so that
+``mapping_rate`` measures genuine matching failures only. With
+``include_headings=True`` every heading becomes a retrievable text unit
+(``{doc}::h{section}``, ``meta["kind"] == "heading"``) and heading evidence
+maps to it.
 """
 
 from __future__ import annotations
@@ -25,6 +38,10 @@ from typing import Any, Iterable
 from ..schema import EvidenceUnit, QAExample
 
 FLOAT_PREFIX = "FLOAT SELECTED"
+HEADING_KIND = "heading"
+MIN_CONTAINED_CHARS = 30      # shorter string of a "contained" match must be at least this long ...
+MIN_CONTAINED_RATIO = 0.9     # ... and at least this fraction of the longer string
+MIN_FUZZY_TOKENS = 4          # text evidence with fewer tokens is never fuzzy-matched
 HF_DATASET = "allenai/qasper"
 HF_PARQUET_REVISION = "refs/convert/parquet"
 HF_SPLITS = {"train": "train", "dev": "validation", "validation": "validation", "test": "test"}
@@ -135,22 +152,27 @@ def _norm(s: str) -> str:
 _TOKEN_RE = re.compile(r"\w+")
 
 
-def _jaccard(a: str, b: str) -> float:
+def _jaccard(a: str, b: str, min_tokens: int = 1) -> float:
     ta, tb = set(_TOKEN_RE.findall(a)), set(_TOKEN_RE.findall(b))
-    if not ta or not tb:
+    if len(ta) < min_tokens or len(tb) < min_tokens:
         return 0.0
     return len(ta & tb) / len(ta | tb)
+
+
+def _is_heading_unit(u: EvidenceUnit) -> bool:
+    return u.meta.get("kind") == HEADING_KIND
 
 
 def _float_type(caption: str) -> str:
     return "table" if _norm(caption).startswith("table") else "figure"
 
 
-def paper_to_units(paper: dict) -> list[EvidenceUnit]:
+def paper_to_units(paper: dict, include_headings: bool = False) -> list[EvidenceUnit]:
     """One unit per abstract, paragraph and figure/table caption.
 
     Identical paragraphs within a paper are kept once, so every gold
-    evidence string maps to exactly one unit.
+    evidence string maps to exactly one unit. With ``include_headings`` each
+    distinct section heading is also a (text) unit, ``{doc}::h{section}``.
     """
     doc = paper["id"]
     units: list[EvidenceUnit] = []
@@ -163,9 +185,18 @@ def paper_to_units(paper: dict) -> list[EvidenceUnit]:
         seen.add(key)
         units.append(EvidenceUnit(uid, doc, text.strip(), "text", None, section))
 
+    def add_heading(uid: str, name: str) -> None:
+        key = "\x00heading:" + _norm(name)  # distinct from a paragraph with the same text
+        if not _norm(name) or key in seen:
+            return
+        seen.add(key)
+        units.append(EvidenceUnit(uid, doc, name.strip(), "text", None, name, {"kind": HEADING_KIND}))
+
     if paper["abstract"]:
         add_text(f"{doc}::abs", paper["abstract"], "Abstract")
     for si, sec in enumerate(paper["sections"]):
+        if include_headings:
+            add_heading(f"{doc}::h{si}", sec["section_name"])
         for pi, para in enumerate(sec["paragraphs"]):
             add_text(f"{doc}::s{si}p{pi}", para, sec["section_name"])
     for fi, fl in enumerate(paper["floats"]):
@@ -185,8 +216,17 @@ def paper_to_units(paper: dict) -> list[EvidenceUnit]:
     return units
 
 
-def _match_evidence(ev: str, units: list[EvidenceUnit], stats: Counter) -> str | None:
-    """Map one gold evidence string to a unit id (exact, then fuzzy)."""
+def _match_evidence(
+    ev: str, units: list[EvidenceUnit], stats: Counter, headings: frozenset[str] = frozenset()
+) -> str | None:
+    """Map one gold evidence string to a unit id.
+
+    Text evidence is tried in this order: exact match (paragraph, or heading
+    unit when headings are in the store); known section heading that is not in
+    the store (counted as ``heading_excluded``, never matched loosely);
+    near-identical containment; fuzzy token overlap. ``headings`` holds the
+    normalized section names of the paper.
+    """
     is_float = ev.strip().upper().startswith(FLOAT_PREFIX)
     if is_float:
         target = re.sub(r"^\s*FLOAT SELECTED\s*:?\s*", "", ev, flags=re.IGNORECASE)
@@ -201,19 +241,23 @@ def _match_evidence(ev: str, units: list[EvidenceUnit], stats: Counter) -> str |
     kind = "float" if is_float else "text"
     for u in pool:
         if _norm(u.text) == t:
-            stats[f"{kind}_exact"] += 1
+            stats["heading_exact" if _is_heading_unit(u) else f"{kind}_exact"] += 1
             return u.unit_id
-    if len(t) >= 30:
+    if not is_float and t in headings:
+        stats["heading_excluded"] += 1
+        return None
+    if len(t) >= MIN_CONTAINED_CHARS:
         for u in pool:
             n = _norm(u.text)
-            if t in n or n in t:
+            short, long_ = (t, n) if len(t) <= len(n) else (n, t)
+            if len(short) >= MIN_CONTAINED_CHARS and short in long_ and len(short) / len(long_) >= MIN_CONTAINED_RATIO:
                 stats[f"{kind}_contained"] += 1
                 return u.unit_id
     best, best_score = None, 0.0
     for u in pool:
-        s = _jaccard(t, _norm(u.text))
-        if s > best_score:
-            best, best_score = u, s
+        sc = _jaccard(t, _norm(u.text), min_tokens=1 if is_float else MIN_FUZZY_TOKENS)
+        if sc > best_score:
+            best, best_score = u, sc
     if best is not None and best_score >= (0.6 if is_float else 0.8):
         stats[f"{kind}_fuzzy"] += 1
         return best.unit_id
@@ -234,19 +278,26 @@ def _answer_string(a: dict) -> str:
 
 
 def build_qasper(
-    papers: Iterable[dict], domain: str = "scientific"
+    papers: Iterable[dict], domain: str = "scientific", include_headings: bool = False
 ) -> tuple[list[EvidenceUnit], list[QAExample], dict[str, int]]:
-    """Convert normalized papers into (units, examples, evidence-mapping stats)."""
+    """Convert normalized papers into (units, examples, evidence-mapping stats).
+
+    See the module docstring for ``include_headings``.
+    """
     all_units: list[EvidenceUnit] = []
     examples: list[QAExample] = []
     stats: Counter = Counter()
     for paper in papers:
-        units = paper_to_units(paper)
+        units = paper_to_units(paper, include_headings=include_headings)
+        headings = frozenset(_norm(sec["section_name"]) for sec in paper["sections"] if _norm(sec["section_name"]))
+        unit_by_id = {u.unit_id: u for u in units}
         all_units.extend(units)
         for q in paper["qas"]:
             gold: list[list[str]] = []
             answers: list[str] = []
             n_unans = 0
+            excluded_headings: list[str] = []
+            has_heading = False
             for a in q["answers"]:
                 if a["unanswerable"]:
                     n_unans += 1
@@ -254,12 +305,25 @@ def build_qasper(
                 answers.append(_answer_string(a))
                 ids: list[str] = []
                 for ev in a["evidence"]:
-                    uid = _match_evidence(ev, units, stats)
+                    uid = _match_evidence(ev, units, stats, headings)
                     if uid is not None and uid not in ids:
                         ids.append(uid)
+                    if uid is not None and _is_heading_unit(unit_by_id[uid]):
+                        has_heading = True
+                    elif uid is None and _norm(ev) in headings and not ev.strip().upper().startswith(FLOAT_PREFIX):
+                        has_heading = True
+                        if ev.strip() not in excluded_headings:
+                            excluded_headings.append(ev.strip())
                 if ids:
                     gold.append(ids)
             stats["questions"] += 1
+            if has_heading:
+                stats["questions_with_heading_evidence"] += 1
+                if not any(gold) and n_unans < len(q["answers"]):
+                    stats["questions_only_heading_evidence"] += 1
+            meta = {"n_annotators": len(q["answers"])}
+            if excluded_headings:
+                meta["heading_evidence"] = excluded_headings
             examples.append(
                 QAExample(
                     qid=q["question_id"],
@@ -269,7 +333,7 @@ def build_qasper(
                     answers=[s for s in answers if s],
                     gold_evidence=gold,
                     unanswerable=len(q["answers"]) > 0 and n_unans == len(q["answers"]),
-                    meta={"n_annotators": len(q["answers"])},
+                    meta=meta,
                 )
             )
     stats["papers"] = len({u.doc_id for u in all_units})
@@ -277,8 +341,31 @@ def build_qasper(
 
 
 def mapping_rate(stats: dict[str, int]) -> float:
-    """Fraction of gold evidence strings that were mapped to a unit."""
+    """Fraction of gold evidence strings that were mapped to a unit.
+
+    Section headings that were deliberately left out of the store
+    (``heading_excluded``) are not counted as failures; use
+    :func:`mapping_report` to see them.
+    """
     matched = sum(v for k, v in stats.items() if k.endswith(("_exact", "_contained", "_fuzzy")))
     unmatched = sum(v for k, v in stats.items() if k.endswith("_unmatched"))
     total = matched + unmatched
     return matched / total if total else float("nan")
+
+
+def mapping_report(stats: dict[str, int]) -> dict[str, float]:
+    """Full accounting of gold evidence strings: mapped, failed, heading-excluded."""
+    matched = sum(v for k, v in stats.items() if k.endswith(("_exact", "_contained", "_fuzzy")))
+    unmatched = sum(v for k, v in stats.items() if k.endswith("_unmatched"))
+    excluded = stats.get("heading_excluded", 0)
+    total = matched + unmatched + excluded
+    return {
+        "evidence_strings": total,
+        "mapped": matched,
+        "unmatched": unmatched,
+        "heading_excluded": excluded,
+        "mapping_rate": mapping_rate(stats),                       # excludes deliberately dropped headings
+        "mapping_rate_incl_headings": matched / total if total else float("nan"),
+        "questions_with_heading_evidence": stats.get("questions_with_heading_evidence", 0),
+        "questions_only_heading_evidence": stats.get("questions_only_heading_evidence", 0),
+    }
