@@ -1,0 +1,50 @@
+{
+  "method_validation": {
+    "rankings_checked": 17563,
+    "max_abs_diff_k_le_10_metrics": 0.0,
+    "mrr_differs_only_because_first_gold_beyond_top20": 1049,
+    "mrr_unexplained": 0
+  },
+  "replay_vs_run_csvs_max_abs_diff": {
+    "test_summary": 8.326672684688674e-17,
+    "dense_models_test": 5.551115123125783e-17,
+    "rq2_tests": 9.71445146547012e-17,
+    "rq1_tests": 9.432558900623889e-17,
+    "rq1_per_type_recall": 2.7755575615628914e-17,
+    "baseline_tests": 9.432558900623889e-17
+  },
+  "changed_questions": [
+    "275b2c22b6a733d2840324d61b5b101f2bbc5653",
+    "e3c2b6fcf77a7b1c76add2e6e1420d07c29996ea"
+  ],
+  "dropped_questions": [],
+  "mrr_bounded_cases": 2,
+  "float_qids_changed": [],
+  "tuning_split_questions_with_changed_gold": 0,
+  "evidence_mapping": {
+    "test": {
+      "evidence_strings": 5744,
+      "mapped": 5522,
+      "unmatched": 0,
+      "heading_excluded": 222,
+      "mapping_rate": 1.0,
+      "mapping_rate_incl_headings": 0.9613509749303621,
+      "questions_with_heading_evidence": 89,
+      "questions_only_heading_evidence": 1,
+      "papers": 416,
+      "units": 23001,
+      "questions": 1451,
+      "with_gold": 1351
+    },
+    "tuning_train_sample": {
+      "evidence_strings": 1318,
+      "mapped": 1266,
+      "unmatched": 0,
+      "heading_excluded": 52,
+      "mapping_rate": 1.0,
+      "mapping_rate_incl_headings": 0.960546282245827,
+      "questions_with_heading_evidence": 22,
+      "questions_only_heading_evidence": 3
+    }
+  }
+}

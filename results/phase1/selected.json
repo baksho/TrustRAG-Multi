@@ -1,0 +1,5 @@
+{
+  "dense_model": "intfloat/e5-small-v2",
+  "alpha": 0.9,
+  "metric": "recall@5"
+}
