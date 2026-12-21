@@ -153,15 +153,7 @@ First real run: QASPER *test* split (416 papers, 23,001 evidence units of which 
 (`intfloat/e5-small-v2`) and the fusion weight (α = 0.9) were chosen on 300 *train* papers only; the test split was touched
 once. Metric: **citation recall@k**, the share of the gold evidence units found in the top *k* (best over annotators).
 Intervals are 95% paired-bootstrap percentile intervals over questions (10,000 resamples for the paired tests, 5,000 for
-the error bars in the figures).
-
-> **Provenance.** The numbers come from the Colab run of `notebooks/01_phase1_retrieval.ipynb`. After that run the QASPER
-> loader was corrected (see [`DESIGN.md`](DESIGN.md#7-data-and-experimental-protocol)); this changed the gold evidence of
-> only 2 of the 1,351 test questions and none of the tuning questions, so the saved rankings were re-scored instead of
-> re-run: `python scripts/rescore_phase1.py` reproduces every table below from the saved rankings and first checks
-> that it reproduces the original run's own tables from the unmodified rankings (maximum difference about 1e-16). The
-> corrections moved no reported number by more than 0.0012. Re-running the notebook should give the same numbers.
-> Tables and figures: [`results/phase1/`](results/phase1/).
+the error bars in the figures). Tables and figures: [`results/phase1/`](results/phase1/).
 
 ### Retrieval quality (test, n = 1,351)
 
