@@ -1,0 +1,11 @@
+encoder,alpha,recall@5,used
+intfloat/e5-small-v2,0.4,0.623921568627451,False
+intfloat/e5-small-v2,0.5,0.6248257080610022,True
+BAAI/bge-small-en-v1.5,0.4,0.625032679738562,True
+BAAI/bge-small-en-v1.5,0.5,0.6216666666666666,False
+BAAI/bge-small-en-v1.5,0.6,0.6150108932461874,False
+sentence-transformers/all-MiniLM-L6-v2,0.4,0.6070479302832243,False
+sentence-transformers/all-MiniLM-L6-v2,0.5,0.5964270152505446,True
+BAAI/bge-base-en-v1.5,0.5,0.6198366013071894,True
+intfloat/e5-base-v2,0.5,0.6337363834422658,True
+intfloat/e5-base-v2,0.6,0.625806100217865,False

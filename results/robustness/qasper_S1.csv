@@ -1,0 +1,6 @@
+family,encoder,A,B,diff,ci_low,ci_high,p,n,n_clusters,p_holm,significant_holm_0.05
+"S1 hybrid vs dense, no reranker",intfloat/e5-small-v2,intfloat/e5-small-v2 | Dense,intfloat/e5-small-v2 | Hybrid (convex),0.006066165855604727,-0.003305888063723757,0.01577409484609689,0.2151784821517848,1351,414,0.6455354464553544,False
+"S1 hybrid vs dense, no reranker",BAAI/bge-small-en-v1.5,BAAI/bge-small-en-v1.5 | Dense,BAAI/bge-small-en-v1.5 | Hybrid (convex),0.007808397704770761,-0.0075115219993495096,0.023111359545706527,0.30396960303969606,1351,414,0.6455354464553544,False
+"S1 hybrid vs dense, no reranker",sentence-transformers/all-MiniLM-L6-v2,sentence-transformers/all-MiniLM-L6-v2 | Dense,sentence-transformers/all-MiniLM-L6-v2 | Hybrid (convex),0.021507179768604057,0.004001120397046738,0.040002114508363766,0.019998000199980003,1351,414,0.07999200079992001,False
+"S1 hybrid vs dense, no reranker",BAAI/bge-base-en-v1.5,BAAI/bge-base-en-v1.5 | Dense,BAAI/bge-base-en-v1.5 | Hybrid (convex),0.01692702142408428,0.006105698617133342,0.02787226787763182,0.0013998600139986002,1351,414,0.006999300069993001,True
+"S1 hybrid vs dense, no reranker",intfloat/e5-base-v2,intfloat/e5-base-v2 | Dense,intfloat/e5-base-v2 | Hybrid (convex),-0.0013238970670030419,-0.015354567392984872,0.01265991096633005,0.8491150884911509,1351,414,0.8491150884911509,False

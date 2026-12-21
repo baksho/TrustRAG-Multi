@@ -1,0 +1,48 @@
+{
+  "smoke_test": false,
+  "encoders": [
+    "intfloat/e5-small-v2",
+    "BAAI/bge-small-en-v1.5",
+    "sentence-transformers/all-MiniLM-L6-v2",
+    "BAAI/bge-base-en-v1.5",
+    "intfloat/e5-base-v2"
+  ],
+  "rerankers": [
+    "cross-encoder/ms-marco-MiniLM-L6-v2",
+    "BAAI/bge-reranker-base"
+  ],
+  "metric": "recall@5",
+  "alpha_grid": [
+    0.0,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.6,
+    0.7,
+    0.8,
+    0.9,
+    1.0
+  ],
+  "n_tune_samples": 5,
+  "seed": 13,
+  "n_boot": 10000,
+  "qasper_tune_size": 300,
+  "topo_tune_frac": 0.25,
+  "topo_tune_size": 30,
+  "topo_visual_text": "vlm",
+  "k_candidates": 50,
+  "rerank_depth": 30,
+  "topographrag_revision": "8fa57cd3aba51a6d1581ba21d7474fd3dd80fbaa",
+  "repo_commit": "54497abfaef4a64a27dae363be22492e0ed977c6",
+  "device": "cuda",
+  "versions": {
+    "torch": "2.14.1+cu130",
+    "sentence-transformers": "5.7.0",
+    "transformers": "5.24.1",
+    "numpy": "2.4.6",
+    "scipy": "1.16.3",
+    "pandas": "2.2.3"
+  }
+}
