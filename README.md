@@ -275,8 +275,8 @@ Dense encoder selection (recall@5):
 
 ## Robustness study: more encoders, more rerankers, a second dataset
 
-*Status: code, tests and `notebooks/03_robustness.ipynb` are written and pass offline (synthetic data, stand-in models). The
-notebook has **not** been run on real models yet, so this section reports a plan and data facts, no results.*
+*Status: run on Colab (T4) on 21 Dec 2026, one run, seed 13. Tables: [`results/robustness/`](results/robustness/); figures:
+[`results/robustness/figures/`](results/robustness/figures/). Numbers below are read from those tables.*
 
 **Why.** Phase 1 used one encoder, one reranker, one tuning sample, and a dataset in which tables and figures are only
 captions. Hybrid retrieval tied dense retrieval there. This study asks whether that tie holds across encoders and rerankers and on
@@ -307,10 +307,53 @@ Hybrid (convex) + rerank vs Dense + rerank, for each encoder × reranker pair (1
 without reranker, effect of reranking, second vs first reranker) are corrected separately, and everything else is descriptive. Details are in
 [`DESIGN.md`](DESIGN.md#13-robustness-study).
 
+**Results (citation recall@5, test split; intervals resample documents).**
+
+*Primary comparison: Hybrid (convex) + rerank minus Dense + rerank* (positive = hybrid better; `p_Holm` corrects the 10 comparisons of a dataset):
+
+| Encoder | Reranker | QASPER (414 test papers) | TopoGraphRAG-Bench (150 test documents) |
+|---|---|---|---|
+| e5-small-v2 | ms-marco-MiniLM-L6-v2 | -0.000 [-0.001, +0.000], p_Holm = 1.000 | +0.010 [+0.004, +0.017], p_Holm = 0.005 |
+| e5-small-v2 | bge-reranker-base | -0.003 [-0.006, +0.001], p_Holm = 1.000 | +0.012 [+0.005, +0.020], p_Holm = 0.005 |
+| bge-small-en-v1.5 | ms-marco-MiniLM-L6-v2 | +0.000 [-0.006, +0.007], p_Holm = 1.000 | +0.008 [-0.000, +0.016], p_Holm = 0.107 |
+| bge-small-en-v1.5 | bge-reranker-base | -0.003 [-0.009, +0.004], p_Holm = 1.000 | +0.013 [+0.004, +0.022], p_Holm = 0.012 |
+| all-MiniLM-L6-v2 | ms-marco-MiniLM-L6-v2 | +0.006 [-0.001, +0.013], p_Holm = 0.686 | +0.024 [+0.015, +0.033], p_Holm = 0.002 |
+| all-MiniLM-L6-v2 | bge-reranker-base | -0.001 [-0.009, +0.006], p_Holm = 1.000 | +0.027 [+0.018, +0.036], p_Holm = 0.002 |
+| bge-base-en-v1.5 | ms-marco-MiniLM-L6-v2 | -0.003 [-0.007, +0.001], p_Holm = 1.000 | +0.008 [+0.002, +0.015], p_Holm = 0.022 |
+| bge-base-en-v1.5 | bge-reranker-base | -0.004 [-0.009, +0.000], p_Holm = 0.686 | +0.017 [+0.010, +0.025], p_Holm = 0.002 |
+| e5-base-v2 | ms-marco-MiniLM-L6-v2 | +0.004 [+0.000, +0.008], p_Holm = 0.380 | +0.006 [-0.001, +0.014], p_Holm = 0.107 |
+| e5-base-v2 | bge-reranker-base | +0.003 [-0.002, +0.008], p_Holm = 1.000 | +0.012 [+0.005, +0.019], p_Holm = 0.004 |
+
+* **QASPER: no difference.** All ten differences lie between −0.004 and +0.006, and none is significant (smallest `p_Holm` = 0.38). This confirms the Phase 1 tie
+  for four more encoders and a second reranker.
+* **TopoGraphRAG-Bench: a small, consistent advantage for the hybrid.** All ten differences are positive (+0.006 to +0.027); 8 of 10 stay significant after Holm within the
+  dataset and 7 of 10 when all 20 comparisons of both datasets are corrected together (the three that fail are the `ms-marco` pairs of bge-small, bge-base and e5-base; bge-small + `ms-marco` and
+  e5-base + `ms-marco` also fail within the dataset). The effect is about one recall point, not a large gain.
+* **Without a reranker the picture differs.** On TopoGraphRAG-Bench the hybrid beats dense by +0.07 to +0.13 for every encoder (all `p_Holm` = 0.001), and dense alone is *below* BM25 (0.47–0.55 against 0.602). On QASPER dense beats BM25
+  (0.54–0.62 against 0.502) and the hybrid adds +0.006 to +0.022 for four encoders (only bge-base-en-v1.5 is significant after Holm, +0.017, `p_Holm` = 0.007; all-MiniLM-L6-v2 has `p_Holm` = 0.08) and −0.001 for e5-base-v2.
+  The reranker removes most of the first-stage gap on TopoGraphRAG-Bench, which is why the primary differences are small.
+* **Rerankers behave differently on the two datasets.** On QASPER `ms-marco-MiniLM-L6-v2` improves the hybrid by +0.019 to +0.076 (four of five encoders significant), while `bge-reranker-base` *lowers* recall@5 by 0.053 to 0.102
+  (all five significant), to about 0.51 whatever the first stage. On TopoGraphRAG-Bench `bge-reranker-base` is better than `ms-marco` for every encoder (+0.029 to +0.031, all `p_Holm` = 0.004), and reranking the hybrid is mostly
+  not distinguishable from no reranking (only all-MiniLM-L6-v2 + `bge-reranker-base` gains, +0.041; e5-base-v2 + `ms-marco` loses 0.025). **The QASPER result for `bge-reranker-base` is not explained**: it loads and ranks a trivial pair
+  correctly, and it works on TopoGraphRAG-Bench, but whether the cause is the model, the QASPER evidence definition or the long paragraphs is untested.
+* **Best configurations** are close to each other. QASPER: 0.628–0.640 for the five encoders with `ms-marco` (dense or hybrid; the intervals overlap). TopoGraphRAG-Bench: up to 0.642 (bge-base hybrid + `bge-reranker-base`), and BM25 + `bge-reranker-base` reaches 0.639,
+  so a strong reranker on top of BM25 is already as good as any combination here.
+* **RRF** (descriptive, not tested) is below convex fusion without a reranker (QASPER −0.011 to −0.037; TopoGraphRAG-Bench −0.009 to −0.034) and within about 0.005 of it with a reranker.
+* **Fusion weight α** differs by dataset. QASPER favours the dense side (median α 0.7–0.9; samples differ by up to 0.2 for bge-base and e5-base), TopoGraphRAG-Bench is close to balanced (0.4–0.5, samples differ by up to 0.2). The test recall under the other α values
+  that samples chose differs by at most 0.014 (e5-base-v2 on QASPER; 0.011 for all-MiniLM-L6-v2 on TopoGraphRAG-Bench), so the exact choice of α matters little at this grid resolution.
+* **Questions that need a figure or table** (exploratory, no correction): on TopoGraphRAG-Bench (1,014 test questions) the ordering is the same as overall (e5-small-v2: dense 0.462, hybrid 0.576, hybrid + `bge-reranker-base` 0.597). On QASPER (253 questions, captions only) the hybrid is
+  not better than dense (e5-small-v2 0.530 vs 0.530; all-MiniLM-L6-v2 0.568 vs 0.591).
+
+**What this does and does not show.** It shows that the Phase 1 tie is not an artefact of one encoder or reranker on QASPER, and that on a dataset where figures and tables carry text the hybrid is better than dense, by a lot without a reranker and slightly with one.
+It does not show *why*. One reading is that dense encoders match figure and table descriptions less well than keywords do, but no experiment here tests that; the LLM-generated questions of TopoGraphRAG-Bench may also favour keyword overlap, and the two datasets differ in many other ways.
+The documents of TopoGraphRAG-Bench come from MMDocIR, the grid shares questions across its cells, and there is one run with one seed, so these are not independent replications.
+
+**Run notes.** The Google Drive used for the run reported 0 MB free space at the TopoGraphRAG-Bench download, and the exported run folder contained empty files. The tables, figures and notebook outputs agree with each other and with the saved manifest, but caches on Drive may be incomplete, so a rerun may recompute them.
+The QASPER test split has 414 papers with at least one question with gold evidence (Phase 1 counted 416 papers in total).
+
 **Known limits.** TopoGraphRAG-Bench questions were generated by a language model (humans audited 15%), so wording may favour lexical matching; its documents come
 from MMDocIR, so it is not an independent source; the new annotations are for academic, non-commercial research, and MMDocIR's own terms apply to the documents;
-the tuning samples overlap heavily because the tuning pool is small; the speed and loading of `bge-reranker-base` through sentence-transformers are
-unverified until the first real run.
+the tuning samples overlap heavily because the tuning pool is small; `bge-reranker-base` loads through sentence-transformers and ranks a trivial pair correctly, but its behaviour on QASPER is unexplained (see above).
 
 **Run it:** `notebooks/03_robustness.ipynb` (Colab, T4). `python scripts/audit_topographrag.py` repeats the data audit without any model.
 
@@ -345,7 +388,7 @@ follows the PDF's content stream, which is column by column for LaTeX but not gu
 
 ## Progress checklist
 
-**Legend:** checked = done. "Offline" means unit-tested and smoke-tested on synthetic data, but not yet run on real data.
+**Legend:** checked = done. "Offline" means unit-tested and smoke-tested on synthetic data, but not yet run on real data (applies to the demo path only; Phase 1 and the robustness study have real-data runs).
 
 **Phase 1 — Multimodal evidence retrieval** (stages 1–4; RQ1 at caption level, RQ2 retrieval side)
 
@@ -369,13 +412,14 @@ follows the PDF's content stream, which is column by column for LaTeX but not gu
 - [x] Record Phase 1 results in this README (see [Phase 1 results](#phase-1-results))
 - [x] Wire the PDF parser into a demo path for user-supplied documents (`trustrag.demo`, `notebooks/02_demo_user_documents.ipynb`)
 
-**Robustness study** (second dataset, encoder and reranker grid) — *code done and tested offline; not yet run on real models*
+**Robustness study** (second dataset, encoder and reranker grid) — *done: run on Colab, results in the README section above*
 
 - [x] TopoGraphRAG-Bench loader (pinned revision, gold ids resolve to units, empty units and excluded questions counted) and data audit
 - [x] Document-level (cluster) paired bootstrap and Holm correction
 - [x] Multi-encoder, multi-reranker grid with per-encoder α, repeated tuning samples and α sensitivity
 - [x] `notebooks/03_robustness.ipynb` executed end to end in smoke mode
-- [ ] Run `notebooks/03_robustness.ipynb` on Colab with real models and record the results here
+- [x] Run `notebooks/03_robustness.ipynb` on Colab with real models and record the results here
+- [ ] Find out why `bge-reranker-base` lowers recall on QASPER
 
 **Phase 2 — Evidence grounding** (stages 5–8; RQ1 content, RQ2 coverage) — *planned*
 

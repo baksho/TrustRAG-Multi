@@ -535,7 +535,7 @@ References were checked against OpenAlex (title, authors, year and DOI or arXiv 
 
 ## 13. Robustness study
 
-*Status: implemented and tested offline; not yet run on real models.* Code: `trustrag/evaluation/robustness.py`, `stats.py`,
+*Status: implemented, tested offline, and run on Colab on 21 Dec 2026 (results in the README section "Robustness study"; tables in `results/robustness/`). The pre-declared primary family and Holm procedure were applied unchanged.* Code: `trustrag/evaluation/robustness.py`, `stats.py`,
 `trustrag/ingestion/topographrag.py`; entry point `notebooks/03_robustness.ipynb`.
 
 ### 13.1 Question and plan
