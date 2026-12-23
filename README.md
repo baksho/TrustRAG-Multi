@@ -437,7 +437,7 @@ follows the PDF's content stream, which is column by column for LaTeX but not gu
 - [x] Multi-encoder, multi-reranker grid with per-encoder α, repeated tuning samples and α sensitivity
 - [x] `notebooks/03_robustness.ipynb` executed end to end in smoke mode
 - [x] Run `notebooks/03_robustness.ipynb` on Colab with real models and record the results here
-- [x] Diagnose why `bge-reranker-base` lowers recall on QASPER (`scripts/diagnose_reranker.py`; not a bug; it rewards topical background over the answer-bearing paragraph, see the robustness results)
+- [x] Diagnose why `bge-reranker-base` lowers recall on QASPER (`scripts/diagnose_reranker.py`; Result: not a bug; it rewards topical background over the answer-bearing paragraph, see the robustness results)
 
 **Phase 2 — Evidence grounding** (stages 5–8; RQ1 content, RQ2 coverage) — *planned*
 
