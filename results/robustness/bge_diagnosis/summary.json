@@ -1,0 +1,51 @@
+{
+  "n_questions": 150,
+  "rerank_depth": 30,
+  "first_stage": "BM25 (within paper)",
+  "models": {
+    "ms": "cross-encoder/ms-marco-MiniLM-L6-v2",
+    "bge": "BAAI/bge-reranker-base"
+  },
+  "recall@5": {
+    "bm25_only": 0.4762407407407408,
+    "ms": 0.5873677248677249,
+    "bge": 0.3826851851851852
+  },
+  "ties_in_bge_scores": 1,
+  "share_pairs_over_max_length_ms": 0.002018842530282638,
+  "share_pairs_over_max_length_bge": 0.005383580080753701,
+  "mean_words": {
+    "gold": 81.7109243697479,
+    "candidates": 81.89618596253668
+  },
+  "gold_in_top30_share": 0.92,
+  "drop_abstract_recall@5": {
+    "ms": 0.6040343915343915,
+    "bge": 0.4026851851851852
+  },
+  "spearman_with_bm25_order": {
+    "ms": 0.6500774345947895,
+    "bge": 0.3574823965233722
+  },
+  "rank_mix_recall@5": {
+    "ms": {
+      "1.0": 0.5873677248677249,
+      "0.75": 0.5577010582010582,
+      "0.5": 0.5217962962962963,
+      "0.25": 0.5112407407407408,
+      "0.0": 0.4762407407407408
+    },
+    "bge": {
+      "1.0": 0.3826851851851852,
+      "0.75": 0.44074074074074077,
+      "0.5": 0.45218518518518525,
+      "0.25": 0.48101851851851857,
+      "0.0": 0.4762407407407408
+    }
+  },
+  "bge_first_choice_is_abstract": 28,
+  "ms_first_choice_is_abstract": 19,
+  "gold_is_abstract": 1,
+  "questions_bge_worse_than_ms": 45,
+  "questions_bge_better_than_ms": 6
+}
