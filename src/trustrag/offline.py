@@ -282,3 +282,46 @@ def synthetic_topographrag(root, n_docs: int = 12, seed: int = 0, edge_cases: bo
     (root / "loaded_info.json").write_text(json.dumps(infos), encoding="utf-8")
     facts["n_questions_written"] = len(bench)
     return facts
+
+
+class ExtractiveStubLLM:
+    """Offline stand-in for a chat model: answers with the evidence sentence that overlaps the question most.
+
+    Reads the prompt written by ``trustrag.grounding.build_messages``. ``mode`` makes it misbehave on purpose so the parser and
+    the statistics can be tested: ``"good"`` (valid JSON, valid tags), ``"bad_tag"`` (also cites a tag outside the set),
+    ``"uncited"`` (a claim with no tags), ``"prose"`` (not JSON: one line per claim with [E1]-style tags), ``"garbage"`` (empty).
+    """
+
+    def __init__(self, mode: str = "good"):
+        self.mode = mode
+        self.signature = {"model": f"extractive-stub-{mode}", "decoding": "greedy"}
+        self.calls = 0
+
+    def generate(self, batch, max_new_tokens: int = 400):
+        import json
+        import re
+
+        out = []
+        for messages in batch:
+            self.calls += 1
+            user = messages[-1]["content"]
+            q = user.split("Question:", 1)[1].split("\n", 1)[0]
+            qt = set(_TOK.findall(q.lower()))
+            best = None
+            for m in re.finditer(r"\[(E\d+)\] \((\w+)\) (.+)", user):
+                score = len(qt & set(_TOK.findall(m.group(3).lower())))
+                if best is None or score > best[0]:
+                    best = (score, m.group(1), m.group(3))
+            if best is None or self.mode == "garbage":
+                out.append("" if self.mode == "garbage" else json.dumps(
+                    {"answer": "Not answerable from the evidence", "claims": [], "enough_evidence": False}))
+                continue
+            _, tag, text = best
+            sentence = re.split(r"(?<=[.!?])\s", text.strip())[0]
+            if self.mode == "prose":
+                out.append(f"- {sentence} [{tag}]")
+            else:
+                tags = {"good": [tag], "bad_tag": [tag, "E99"], "uncited": []}[self.mode]
+                out.append("Here you go:\n```json\n" + json.dumps(
+                    {"answer": sentence, "claims": [{"text": sentence, "evidence": tags}], "enough_evidence": True}) + "\n```")
+        return out
