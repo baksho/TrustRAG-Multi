@@ -4,7 +4,7 @@ This is the single source for the ideas behind the project: the motivation, the 
 all the mathematics, the evaluation protocol and the known limitations. The README is the short entry point; when the two
 differ, this file is authoritative.
 
-**Status:** work in progress. Sections marked *(Phase 2)* or *(Phase 3)* describe planned work that is **not implemented yet**.
+**Status:** work in progress. Sections marked *(Phase 2)* or *(Phase 3)* describe planned work that is **not implemented yet**, except Sections 6.1 and 6.2 (stages 5 and 6), which are implemented and tested offline but not yet run on real models.
 
 ## Contents
 
@@ -391,6 +391,29 @@ Every grounding metric depends on one decision: **how to decide that evidence su
 4. **Validation.** About 150–200 claim–evidence pairs are labelled by hand, and each verifier's agreement with those labels is
    reported. This step is what makes the grounding metrics trustworthy.
 
+### 6.1 Stage 5 — evidence selection (implemented, Delivery 2a)
+
+The evidence set E for a question is built from the reranked list by `trustrag.grounding.evidence.select_evidence`:
+
+1. walk the list in rank order; skip units with no text, and units whose normalised text equals, or whose token set overlaps with Jaccard similarity ≥ 0.9, a unit already kept;
+2. cut a unit longer than `max_words_per_unit` (200) and stop at `max_units` (8) or `max_total_words` (1,200); cut units are marked;
+3. tag the kept units `E1 … En` in rank order;
+4. for a table or figure, attach the last `context_words` (60) words of the nearest preceding text unit of the same document as *context*. The context belongs to the unit's tag. For verification (stage 7) the evidence of a tag is its own text **plus** its context.
+
+The limits are design choices, set before any result and not tuned. Short tags are used because language models copy `E3` reliably and `d12-p3-l4` unreliably; the tag-to-unit map is stored with every evidence set, so a citation is always traceable to a unit id.
+
+### 6.2 Stage 6 — grounded generation (implemented, Delivery 2a)
+
+The prompt (`gen-v1`) shows E and the question and asks for one JSON object `{"answer", "claims": [{"text", "evidence": [tags]}], "enough_evidence"}`. Decoding is greedy. The parser (`parse_output`):
+
+* maps each cited tag to a unit id and **rejects tags that are not in E** (kept in the record as `invalid_tags`, counted);
+* keeps a claim that cites nothing and flags it by its empty `cites` list, so stage 8 can count it as unsupported instead of losing it;
+* falls back to one claim per line if the reply is not valid JSON (`parse_status = "fallback"`), and records `"failed"` when nothing can be read.
+
+Claims produced here may be compound; **stage 7 splits them into atomic claims** before verification, as planned. Quantities that need no verifier and are reported in Delivery 2a: reply parse rates, `uncited_claim_rate`, `invalid_tag_rate`, `gold_in_E` (the citation recall of E against gold evidence, by unit type) and `cited_in_gold` (share of cited units that are gold units; this is *not* citation precision, because a non-gold unit can still support a claim).
+
+**Naming.** The ALCE benchmark (reference 8; Gao, Yen, Yu and Chen, arXiv 2305.14627) uses "citation recall" and "citation precision" for claim-level support measured by an entailment model. In this project "citation recall" is the retrieval-side share of gold evidence retrieved (Section 5). The Phase 2 answer-side quantities are therefore named **evidence coverage** and **citation precision**, and are defined with stage 7.
+
 NLI models are trained on sentence pairs, so tables must be linearized into text first. For figures, the evidence is a
 caption plus a model-generated description, so a figure-backed claim is only as reliable as that description.
 **Support rates are therefore reported separately for text, table and figure evidence.** That breakdown is one of the more
@@ -466,7 +489,7 @@ Selection uses only the tuning split. The test split is evaluated once per confi
 | Phase | Scope | Stages | RQs | Status |
 |---|---|---|---|---|
 | **1 · Multimodal evidence retrieval** | Ingestion, document store, BM25 / dense / hybrid retrieval, reranker, retrieval evaluation harness, baselines A/B (retrieval side) | 1–4 | RQ1 (captions), RQ2 (retrieval side) | implemented; real-data run pending |
-| **2 · Evidence grounding** | Evidence selection, grounded generation, claim splitting and verification, grounding resolution, human-label validation, financial domain, table bodies and figure descriptions | 5–8 | RQ1 (content), RQ2 (coverage) | planned |
+| **2 · Evidence grounding** | Evidence selection, grounded generation, claim splitting and verification, grounding resolution, human-label validation, financial domain, table bodies and figure descriptions | 5–8 | RQ1 (content), RQ2 (coverage) | in progress: 2a (stages 5–6) written and tested offline, not yet run; 2b, 2c planned |
 | **3 · Trust layer** | Confidence features and estimators, calibration, conformal abstention, distribution-shift experiments, stress set, minimal Streamlit demo | 9–10 | RQ3–RQ6 | planned |
 
 A biomedical version (PubMed papers, trial reports, tables) is a possible later extension.
