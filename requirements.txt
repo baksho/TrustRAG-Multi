@@ -12,6 +12,11 @@ datasets>=2.18
 huggingface_hub>=0.23   # TopoGraphRAG-Bench download
 zstandard>=0.22         # extract its .tar.zst archive
 
+# Grounded generation (Phase 2): a chat model, optionally in 4-bit on a GPU
+transformers>=4.44
+accelerate>=0.30
+bitsandbytes>=0.43; platform_system == "Linux"
+
 # Document parsing
 pymupdf>=1.24
 

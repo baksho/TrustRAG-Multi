@@ -127,7 +127,7 @@ scientific → financial shift splits. Data: QASPER (scientific), FinQA/TAT-QA (
 + small hand-built Level 4–5 stress set. Compute: Google Colab.
 ```
 
-Stages 1–4 are implemented; stages 5–10 are planned. Flagging unsupported claims is the default; removal and
+Stages 1–4 are implemented and run; stages 5–6 are implemented and tested offline (first Colab run pending); stages 7–10 are planned. Flagging unsupported claims is the default; removal and
 regeneration are ablations.
 
 ## 4. Research questions
@@ -375,6 +375,20 @@ the tuning samples overlap heavily because the tuning pool is small; `bge-rerank
 
 **Run it:** `notebooks/03_robustness.ipynb` (Colab, T4). `python scripts/audit_topographrag.py` repeats the data audit without any model; `python scripts/diagnose_reranker.py` repeats the reranker diagnosis (`--analyse-only` reuses the cached scores).
 
+### Phase 2, Delivery 2a — evidence selection and grounded generation (stages 5–6)
+
+*Status: code and tests written; **not yet run on real models**. Nothing below is a result.*
+
+**Stage 5, evidence selection** (`trustrag.grounding.evidence`). From the reranked list it builds a bounded evidence set E: exact and near duplicates removed (token-set overlap ≥ 0.9, the better-ranked copy is kept),
+at most 8 units and 1,200 words, a unit longer than 200 words cut and marked. Every unit gets a short tag `E1 … En`; a table or figure also gets the last 60 words of the text unit that precedes it in the document
+as context (a heuristic: we do not know where a float is referenced). **Stage 6, grounded generation** (`trustrag.grounding.generation`). A chat model reads only E and replies with JSON: an answer, a list of claims each citing tags, and a flag
+`enough_evidence`. Every cited tag that is not in E is rejected and counted; a claim without a citation is kept and flagged (it will count as unsupported in stage 8). Decoding is greedy; the prompt is versioned (`gen-v1`).
+The generator is `Qwen/Qwen2.5-7B-Instruct` in 4-bit (bitsandbytes, Colab T4). The 4-bit loading path could not be tested without a GPU; the model-loading and generation code was tested with `Qwen/Qwen2.5-0.5B-Instruct` on CPU.
+
+**Notebook** `notebooks/04_phase2a_grounded_generation.ipynb`: three systems on the same 200 test questions per dataset (QASPER, TopoGraphRAG-Bench) — A (dense, text index), B (hybrid + `ms-marco-MiniLM-L6-v2`, text index), TrustRAG-Multi (hybrid + reranker, text + table + figure index).
+It reports what needs no verifier: reply parse rates, uncited-claim and rejected-tag rates, how much of the gold evidence is in E (`gold_in_E`, split by unit type: the content-level view of RQ1), the share of cited units that are gold, and a token-F1 sanity check of the answer. It does **not** report support or coverage; those need stage 7 (Delivery 2b).
+Naming note: `gold_in_E` is retrieval-side citation recall as defined in this project. The grounding literature (ALCE, Gao et al., arXiv 2305.14627) uses "citation recall" and "citation precision" for claim-level support measured by an entailment model, which is a different quantity; the Phase 2 metrics will be called *evidence coverage* and *citation precision* with the definitions given in DESIGN.md, section 6.
+
 ## Demo: your own PDFs
 
 Phase 1 ends with a working path from a PDF to ranked evidence. Retrieval only: no generated answer yet (Phase 2) and no
@@ -437,13 +451,14 @@ follows the PDF's content stream, which is column by column for LaTeX but not gu
 - [x] Multi-encoder, multi-reranker grid with per-encoder α, repeated tuning samples and α sensitivity
 - [x] `notebooks/03_robustness.ipynb` executed end to end in smoke mode
 - [x] Run `notebooks/03_robustness.ipynb` on Colab with real models and record the results here
-- [x] Diagnose why `bge-reranker-base` lowers recall on QASPER (`scripts/diagnose_reranker.py`; not a bug; it rewards topical background over the answer-bearing paragraph, see the robustness results)
+- [x] Diagnose why `bge-reranker-base` lowers recall on QASPER (`scripts/diagnose_reranker.py`; Result: not a bug; it rewards topical background over the answer-bearing paragraph, see the robustness results)
 
-**Phase 2 — Evidence grounding** (stages 5–8; RQ1 content, RQ2 coverage) — *planned*
+**Phase 2 — Evidence grounding** (stages 5–8; RQ1 content, RQ2 coverage) — *in progress: Delivery 2a (stages 5–6) written, not yet run on real models; 2b (stage 7) and 2c (stage 8, baselines end to end, results) planned*
 
-- [ ] Evidence selection (dedupe, keep float + caption + context, bounded evidence set)
+- [x] Evidence selection (stage 5): dedupe, bounded set with tags E1…En, context for tables and figures (`trustrag.grounding.evidence`; tested offline)
 - [ ] Table-body and figure-description evidence
-- [ ] Grounded generation with a pluggable LLM (claims must cite evidence IDs from the set)
+- [x] Grounded generation (stage 6) with a pluggable LLM; cited tags outside the set are rejected (`trustrag.grounding`; tested offline and with a small real model on CPU)
+- [ ] Run `notebooks/04_phase2a_grounded_generation.ipynb` on Colab (Qwen2.5-7B-Instruct, 4-bit) and record the results here
 - [ ] Claim splitting and NLI-style verification, LLM judge as second verifier
 - [ ] Hand-label ~150–200 claim–evidence pairs and report verifier agreement
 - [ ] Grounding resolution and per-claim records (evidence coverage, citation precision)
@@ -474,7 +489,8 @@ TrustRAG-Multi/
 ├── notebooks/
 │   ├── 01_phase1_retrieval.ipynb      # main entry point for Phase 1 (Colab)
 │   ├── 02_demo_user_documents.ipynb   # demo: ask questions about your own PDFs (Colab)
-│   └── 03_robustness.ipynb            # encoder x reranker grid on QASPER and TopoGraphRAG-Bench (Colab)
+│   ├── 03_robustness.ipynb            # encoder x reranker grid on QASPER and TopoGraphRAG-Bench (Colab)
+│   └── 04_phase2a_grounded_generation.ipynb  # stages 5-6: evidence sets and cited claims, systems A / B / TrustRAG-Multi (Colab)
 ├── src/trustrag/
 │   ├── schema.py                      # EvidenceUnit, QAExample
 │   ├── store.py                       # DocumentStore
@@ -483,6 +499,7 @@ TrustRAG-Multi/
 │   ├── demo.py                        # PDFs -> index -> ranked, citable evidence (CLI: python -m trustrag.demo)
 │   ├── ingestion/                     # qasper.py, topographrag.py, pdf_parser.py
 │   ├── retrieval/                     # bm25.py, dense.py, fusion.py, reranker.py, pipeline.py
+│   ├── grounding/                     # evidence.py (stage 5), generation.py + llm.py (stage 6), summary.py
 │   └── evaluation/                    # retrieval_metrics.py, runner.py, stats.py, robustness.py, plots.py
 ├── scripts/
 │   ├── audit_qasper_mapping.py        # evidence-mapping accounting + heading sensitivity (BM25)
@@ -522,7 +539,7 @@ is kept for Phase 3 calibration. Seed: 13.
 git clone https://github.com/baksho/TrustRAG-Multi
 cd TrustRAG-Multi
 pip install -r requirements.txt
-pytest -q          # offline, no downloads; 77 tests
+pytest -q          # offline, no downloads; 91 tests
 ```
 
 **Reproducibility notes.** The seed, split sizes and model IDs are set in the first notebook cell. Model weights are
