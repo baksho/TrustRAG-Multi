@@ -194,3 +194,94 @@ def test_text_only_index_has_no_visual_evidence(world, tmp_path):
     assert all(i.evidence_type == "text" for e in run.evidence.values() for i in e.items)
     full = run_generation("all", exs, retr, CFG, SelectionConfig(), ExtractiveStubLLM("good"), tmp_path, progress=False)
     assert any(i.evidence_type != "text" for e in full.evidence.values() for i in e.items)
+
+
+def test_hfchatllm_oom_backoff_and_order():
+    """Out-of-memory handling: the batch is halved and retried, replies stay in input order, the smaller size is kept."""
+    from trustrag.grounding.llm import HFChatLLM
+
+    class Fake(HFChatLLM):
+        def __init__(self):
+            self.batch_size, self.calls = 8, []
+
+        def _generate_chunk(self, chunk, max_new_tokens):
+            self.calls.append(len(chunk))
+            if len(chunk) > 2:
+                raise RuntimeError("CUDA out of memory. Tried to allocate 3 GiB")
+            return [m[-1]["content"].upper() for m in chunk]
+
+    f = Fake()
+    batch = [[{"role": "user", "content": "x" * n}] for n in (30, 5, 20, 1, 40, 10, 2, 7)]
+    out = f.generate(batch, 10)
+    assert out == ["X" * n for n in (30, 5, 20, 1, 40, 10, 2, 7)]
+    assert f.batch_size == 2 and max(f.calls[1:]) <= 4
+    f2 = Fake()
+    f2.batch_size = 1
+    f2._generate_chunk = lambda c, n: (_ for _ in ()).throw(RuntimeError("CUDA out of memory"))
+    import pytest
+    with pytest.raises(RuntimeError, match="batch of one"):
+        f2.generate([[{"role": "user", "content": "a"}]], 5)
+
+
+def test_lazy_llm_loads_only_when_needed_and_releases():
+    from trustrag.grounding import LazyHFChatLLM, hf_signature
+    from trustrag.offline import ExtractiveStubLLM
+
+    loaded = []
+
+    class Inner:
+        def __init__(self, **kw):
+            self.batch_size = kw["batch_size"]
+            loaded.append(self.batch_size)
+
+        def generate(self, batch, max_new_tokens=400):
+            return ["ok"] * len(batch)
+
+    lazy = LazyHFChatLLM("some/model", load_in_4bit=True, batch_size=4, loader=lambda **kw: Inner(**kw))
+    assert lazy.signature == hf_signature("some/model", None, True) and not lazy.loaded and loaded == []
+    msgs = [[{"role": "user", "content": "hello"}]]
+    lazy.generate(msgs, 5)
+    lazy.generate(msgs, 5)
+    assert loaded == [4] and lazy.loaded and lazy.loads == 1
+    lazy.batch_size = 2
+    lazy.release()
+    assert not lazy.loaded
+    lazy.generate(msgs, 5)
+    assert loaded == [4, 2] and lazy.loads == 2
+
+
+def test_resilient_run_survives_oom_and_resumes(tmp_path):
+    """An out-of-memory error mid-run: model released, batch halved, restart skips the answers already on disk."""
+    from trustrag.grounding import LazyHFChatLLM, SelectionConfig, run_generation_resilient
+    from trustrag.offline import ExtractiveStubLLM, HashEncoder, synthetic_qasper
+    from trustrag.ingestion import build_qasper, normalize_paper
+    from trustrag.retrieval import DenseEncoder, HybridRetriever, RetrievalConfig
+    from trustrag.store import DocumentStore
+
+    papers = [normalize_paper(p) for p in synthetic_qasper(4, seed=1, prefix="r")]
+    units, exs, _ = build_qasper(papers, include_headings=False)
+    exs = [e for e in exs if e.has_gold_evidence][:10]
+    retr = HybridRetriever(DocumentStore(units), DenseEncoder("hash", model=HashEncoder(dim=32)), tmp_path / "rc")
+    retr.prepare(exs)
+    cfg = RetrievalConfig(method="dense", rerank=False, name="A")
+    calls = {"n": 0, "sizes": []}
+
+    class Flaky(ExtractiveStubLLM):
+        def __init__(self, **kw):
+            super().__init__("good")
+            self.batch_size = kw["batch_size"]
+
+        def generate(self, batch, max_new_tokens=400):
+            calls["n"] += 1
+            calls["sizes"].append(self.batch_size)
+            if calls["n"] == 3:
+                raise RuntimeError("CUDA out of memory. Tried to allocate 2 GiB")
+            return super().generate(batch, max_new_tokens)
+
+    llm = LazyHFChatLLM("some/model", batch_size=4, loader=lambda **kw: Flaky(**kw))
+    msgs = []
+    run = run_generation_resilient("t", exs, retr, cfg, SelectionConfig(), llm=llm, run_dir=tmp_path / "g", chunk=2,
+                                   progress=False, log=msgs.append)
+    assert len(run.answers) == len(exs) and all(a.parse_status == "json" for a in run.answers.values())
+    assert llm.loads == 2 and llm.batch_size == 2 and len(msgs) == 1
+    assert calls["n"] == 3 + (len(exs) - 4) // 2    # 2 chunks done before the failure are not redone

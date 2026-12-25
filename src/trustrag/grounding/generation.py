@@ -199,3 +199,25 @@ def run_generation(
         an_ck.flush()
     answers = {ex.qid: GroundedAnswer.from_dict(an_ck.get(ex.qid)) for ex in examples}
     return GenerationRun(name, key, evidence, answers)
+
+
+def is_oom_error(exc: BaseException) -> bool:
+    return "out of memory" in str(exc).lower() or exc.__class__.__name__ == "OutOfMemoryError"
+
+
+def run_generation_resilient(*args, llm, max_retries: int = 3, log=print, **kwargs) -> GenerationRun:
+    """``run_generation`` that survives an out-of-memory error: the generator is released (weights freed, cache emptied),
+    its batch size halved, and the run restarted. Nothing is lost, because every answer chunk is already on disk and the
+    restart skips it. Any other error, or an out-of-memory error after ``max_retries`` restarts, is raised."""
+    for attempt in range(max_retries + 1):
+        try:
+            return run_generation(*args, llm=llm, **kwargs)
+        except Exception as exc:  # noqa: BLE001
+            if not is_oom_error(exc) or attempt == max_retries:
+                raise
+            if hasattr(llm, "release"):
+                llm.release()
+            if hasattr(llm, "batch_size"):
+                llm.batch_size = max(1, llm.batch_size // 2)
+            log(f"[resilient] out of memory (attempt {attempt + 1}/{max_retries}); released the model, batch size now "
+                f"{getattr(llm, 'batch_size', '?')}; resuming from the checkpoint")
